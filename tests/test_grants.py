@@ -166,6 +166,30 @@ def test_create_audit_partitions_is_idempotent(superuser_conn):
     superuser_conn.rollback()
 
 
+def test_partition_owner_is_vault_owner_even_when_called_by_superuser(superuser_conn):
+    # No SET ROLE: SECURITY DEFINER must make vault_owner the owner anyway.
+    # months_ahead=4 creates one new partition; rollback removes it again.
+    assert superuser_conn.execute("SELECT create_audit_partitions(4)").fetchone()[0] == 1
+    owners = superuser_conn.execute(
+        "SELECT DISTINCT pg_get_userbyid(c.relowner) FROM pg_inherits i "
+        "JOIN pg_class c ON c.oid = i.inhrelid WHERE i.inhparent = 'audit_logs'::regclass").fetchall()
+    assert owners == [("vault_owner",)]
+    superuser_conn.rollback()
+
+
+def test_vault_owner_can_call_digest(superuser_conn):
+    superuser_conn.execute("SET ROLE vault_owner")
+    row = superuser_conn.execute("SELECT extensions.digest('x', 'sha256')").fetchone()
+    assert len(row[0]) == 32
+    row = superuser_conn.execute("SELECT extensions.digest('x'::bytea, 'sha256')").fetchone()
+    assert len(row[0]) == 32
+    superuser_conn.rollback()
+
+
+def test_app_role_cannot_call_digest(app_conn):
+    assert_denied(app_conn, "SELECT extensions.digest('x', 'sha256')")
+
+
 def test_indexes_exist(superuser_conn):
     rows = superuser_conn.execute(
         "SELECT indexname FROM pg_indexes WHERE tablename = 'audit_logs'").fetchall()

@@ -136,6 +136,7 @@ CREATE TABLE audit_logs_default PARTITION OF audit_logs DEFAULT;
 CREATE FUNCTION create_audit_partitions(months_ahead int)
 RETURNS int
 LANGUAGE plpgsql
+SECURITY DEFINER  -- runs as vault_owner, so every partition is owned by vault_owner
 SET search_path = pg_catalog, public
 AS $$
 DECLARE

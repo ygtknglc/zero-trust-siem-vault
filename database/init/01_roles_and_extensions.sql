@@ -13,4 +13,11 @@ CREATE ROLE siem_worker_role LOGIN PASSWORD 'siem_worker_dev_pw'
 CREATE ROLE auditor_ro_role  LOGIN PASSWORD 'auditor_ro_dev_pw'
     NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
 
-CREATE EXTENSION IF NOT EXISTS pgcrypto;
+-- pgcrypto lives in its own schema so that the blanket REVOKE on schema public
+-- (05_grants.sql) does not affect it. Only vault_owner (hash-chain trigger, F4) gets access.
+CREATE SCHEMA extensions;
+CREATE EXTENSION pgcrypto SCHEMA extensions;
+
+GRANT USAGE ON SCHEMA extensions TO vault_owner;
+GRANT EXECUTE ON FUNCTION extensions.digest(text, text), extensions.digest(bytea, text)
+    TO vault_owner;
