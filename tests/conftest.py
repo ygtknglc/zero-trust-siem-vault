@@ -4,10 +4,16 @@ Connection settings come from the environment (same names as .env.example),
 with defaults that match it.
 """
 import os
+import sys
 import uuid
+from pathlib import Path
 
 import psycopg
 import pytest
+
+BACKEND_DIR = Path(__file__).resolve().parents[1] / "backend"
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
 
 HOST = os.getenv("POSTGRES_HOST", "localhost")
 PORT = os.getenv("POSTGRES_PORT", "5432")

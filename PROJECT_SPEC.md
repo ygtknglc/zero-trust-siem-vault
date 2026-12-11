@@ -361,6 +361,7 @@ async def tenant_transaction(tenant_id: UUID):
 | DELETE | `/v1/secrets/{id}` | tenant_admin | DELETE |
 | GET | `/v1/audit` | auditor, tenant_admin | READ (kendi kiracısı) |
 | GET | `/v1/alerts` | tenant_admin, auditor | — |
+| GET | `/v1/whoami` | tümü | — |
 | GET | `/health` | — | — |
 
 - **READ logları uygulama katmanında yazılır** (PostgreSQL'de SELECT trigger'ı yoktur). Okuma ve audit yazımı **aynı transaction'da** yapılır: log yazılamazsa veri de dönmez.
@@ -482,8 +483,8 @@ Testler gerçek PostgreSQL'e karşı çalışır (Docker Compose'taki `db` servi
 | Faz | İçerik | Kabul kriteri |
 |---|---|---|
 | **F1 — Temel** | Docker Compose, roller, şema, partition'lar, grant'lar | `make up` temiz çalışır; rol yetki testleri geçer |
-| **F2 — İzolasyon** | RLS politikaları, `tenant_transaction`, auth, temel CRUD (henüz düz metin olabilir) | `test_rls_isolation.py` tamamen yeşil |
-| **F3 — Kriptografi** | Envelope encryption, AAD, KEK rotasyonu | `test_crypto.py` yeşil; DB'de düz metin yok |
+| **F2 — İzolasyon** | RLS politikaları, `lookup_api_key`, `tenant_transaction`, API key auth, `/health` ve `/v1/whoami` | `test_rls_isolation.py` tamamen yeşil |
+| **F3 — Kriptografi** | Envelope encryption, AAD, KEK rotasyonu, şifreli Vault CRUD endpoint'leri | `test_crypto.py` yeşil; DB'de düz metin yok |
 | **F4 — Denetim zinciri** | Trigger, `chain_head`, `append_audit_log`, READ loglama, POLICY_VIOLATION | `test_hash_chain*.py` yeşil (eşzamanlılık dahil) |
 | **F5 — Anchoring + Doğrulayıcı** | `anchor.py`, `verifier.py`, 6 kontrol | Rogue DBA 4 alt senaryonun hepsi yakalanır |
 | **F6 — SIEM** | Worker, kurallar, active response, dedup | `test_siem_detections.py` yeşil |

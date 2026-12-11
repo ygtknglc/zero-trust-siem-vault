@@ -20,6 +20,7 @@ def assert_denied(conn, sql, params=None):
 # ------------------------------------------------------------ vault_app_role
 def test_app_can_insert_and_select_audit_logs(app_conn):
     t = uuid.uuid4()
+    app_conn.execute("SELECT set_config('app.current_tenant_id', %s, true)", (str(t),))
     app_conn.execute(AUDIT_INSERT, (t, t))
     row = app_conn.execute("SELECT count(*) FROM audit_logs WHERE chain_id = %s", (t,)).fetchone()
     assert row[0] == 1
@@ -205,6 +206,7 @@ def test_indexes_exist(superuser_conn):
 
 def test_audit_insert_lands_in_current_partition(app_conn):
     t = uuid.uuid4()
+    app_conn.execute("SELECT set_config('app.current_tenant_id', %s, true)", (str(t),))
     app_conn.execute(AUDIT_INSERT, (t, t))
     tbl = app_conn.execute("SELECT tableoid::regclass::text FROM audit_logs WHERE chain_id = %s", (t,)).fetchone()[0]
     assert tbl.startswith("audit_logs_20")

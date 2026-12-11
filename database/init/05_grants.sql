@@ -29,3 +29,9 @@ GRANT UPDATE (is_revoked, revoked_at, revoked_reason) ON users, api_keys TO siem
 
 -- --------------------------------------------------------- auditor_ro_role
 GRANT SELECT ON audit_logs, security_alerts, chain_anchors TO auditor_ro_role;
+
+-- --------------------------------------------------------------- functions
+-- RLS policy expressions evaluate app_current_tenant() as the querying role.
+GRANT EXECUTE ON FUNCTION app_current_tenant() TO vault_app_role, auditor_ro_role;
+-- Pre-tenant API key lookup is strictly for the API service.
+GRANT EXECUTE ON FUNCTION lookup_api_key(text) TO vault_app_role;
