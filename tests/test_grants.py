@@ -133,10 +133,10 @@ def test_auditor_is_read_only(auditor_conn):
 def test_roles_are_not_owners_and_cannot_bypass_rls(superuser_conn):
     rows = superuser_conn.execute(
         "SELECT rolname, rolcanlogin, rolsuper, rolbypassrls FROM pg_roles "
-        "WHERE rolname IN ('vault_owner','vault_app_role','siem_worker_role','auditor_ro_role')").fetchall()
+        "WHERE rolname IN ('vault_owner','vault_app_role','siem_worker_role','auditor_ro_role','vault_kms_role')").fetchall()
     info = {r[0]: r[1:] for r in rows}
     assert info["vault_owner"] == (False, False, False)
-    for role in ("vault_app_role", "siem_worker_role", "auditor_ro_role"):
+    for role in ("vault_app_role", "siem_worker_role", "auditor_ro_role", "vault_kms_role"):
         assert info[role] == (True, False, False)
 
     owners = superuser_conn.execute(

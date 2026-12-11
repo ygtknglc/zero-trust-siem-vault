@@ -34,6 +34,12 @@ class Settings(BaseSettings):
     db_pool_min_size: int = Field(default=1, validation_alias="DB_POOL_MIN_SIZE")
     db_pool_max_size: int = Field(default=10, validation_alias="DB_POOL_MAX_SIZE")
 
+    kms_db_user: str = Field(default="vault_kms_role", validation_alias="KMS_DB_USER")
+    kms_db_password: str = Field(
+        default="vault_kms_dev_pw",
+        validation_alias=AliasChoices("KMS_DB_PASSWORD", "VAULT_KMS_PASSWORD"),
+    )
+
     @property
     def conninfo(self) -> str:
         return make_conninfo(
@@ -42,6 +48,16 @@ class Settings(BaseSettings):
             dbname=self.db_name,
             user=self.db_user,
             password=self.db_password,
+        )
+
+    @property
+    def kms_conninfo(self) -> str:
+        return make_conninfo(
+            host=self.db_host,
+            port=self.db_port,
+            dbname=self.db_name,
+            user=self.kms_db_user,
+            password=self.kms_db_password,
         )
 
 

@@ -65,6 +65,9 @@ ALTER TABLE vault_secrets FORCE ROW LEVEL SECURITY;
 ALTER TABLE audit_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE audit_logs FORCE ROW LEVEL SECURITY;
 
+ALTER TABLE security_alerts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE security_alerts FORCE ROW LEVEL SECURITY;
+
 -- --------------------------------------------------------- vault_app_role
 CREATE POLICY organizations_app_isolation ON organizations
     FOR ALL TO vault_app_role
@@ -122,10 +125,31 @@ CREATE POLICY api_keys_siem_update ON api_keys
     USING (true)
     WITH CHECK (true);
 
+CREATE POLICY security_alerts_siem_all ON security_alerts
+    FOR ALL TO siem_worker_role
+    USING (true)
+    WITH CHECK (true);
+
 -- -------------------------------------------------------- auditor_ro_role
 CREATE POLICY audit_logs_auditor_select ON audit_logs
     FOR SELECT TO auditor_ro_role
     USING (tenant_id = app_current_tenant());
+
+CREATE POLICY security_alerts_auditor_select ON security_alerts
+    FOR SELECT TO auditor_ro_role
+    USING (tenant_id = app_current_tenant());
+
+-- --------------------------------------------------------- vault_kms_role
+-- KEK rotation must traverse all tenants to re-wrap DEKs; column-level grants
+-- in 05_grants.sql block access to ciphertext, nonces, tags, and secret names.
+CREATE POLICY vault_secrets_kms_select ON vault_secrets
+    FOR SELECT TO vault_kms_role
+    USING (true);
+
+CREATE POLICY vault_secrets_kms_update ON vault_secrets
+    FOR UPDATE TO vault_kms_role
+    USING (true)
+    WITH CHECK (true);
 
 -- ------------------------------------------------------------ vault_owner
 -- Because FORCE ROW LEVEL SECURITY is active and vault_owner has NOBYPASSRLS,

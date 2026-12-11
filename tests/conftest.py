@@ -24,6 +24,7 @@ ROLE_PASSWORDS = {
     "vault_app_role": os.getenv("VAULT_APP_PASSWORD", "vault_app_dev_pw"),
     "siem_worker_role": os.getenv("SIEM_WORKER_PASSWORD", "siem_worker_dev_pw"),
     "auditor_ro_role": os.getenv("AUDITOR_RO_PASSWORD", "auditor_ro_dev_pw"),
+    "vault_kms_role": os.getenv("VAULT_KMS_PASSWORD", "vault_kms_dev_pw"),
 }
 SUPERUSER = os.getenv("POSTGRES_USER", "postgres")
 ROLE_PASSWORDS[SUPERUSER] = ROLE_PASSWORDS["postgres"]
@@ -52,6 +53,7 @@ superuser_conn = _role_fixture(SUPERUSER)
 app_conn = _role_fixture("vault_app_role")
 siem_conn = _role_fixture("siem_worker_role")
 auditor_conn = _role_fixture("auditor_ro_role")
+kms_conn = _role_fixture("vault_kms_role")
 
 
 @pytest.fixture

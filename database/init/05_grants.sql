@@ -7,7 +7,7 @@ REVOKE ALL ON ALL TABLES    IN SCHEMA public FROM PUBLIC;
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC;
 
-GRANT USAGE ON SCHEMA public TO vault_app_role, siem_worker_role, auditor_ro_role;
+GRANT USAGE ON SCHEMA public TO vault_app_role, siem_worker_role, auditor_ro_role, vault_kms_role;
 
 -- ---------------------------------------------------------- vault_app_role
 GRANT SELECT, INSERT, UPDATE, DELETE ON vault_secrets TO vault_app_role;
@@ -29,6 +29,14 @@ GRANT UPDATE (is_revoked, revoked_at, revoked_reason) ON users, api_keys TO siem
 
 -- --------------------------------------------------------- auditor_ro_role
 GRANT SELECT ON audit_logs, security_alerts, chain_anchors TO auditor_ro_role;
+
+-- ---------------------------------------------------------- vault_kms_role
+-- Column-level SELECT + UPDATE: rotation re-wraps DEKs across tenants without
+-- ever being able to read ciphertext, iv_nonce, auth_tag, or secret_name.
+GRANT SELECT (secret_id, tenant_id, wrapped_dek, dek_nonce, key_version)
+    ON vault_secrets TO vault_kms_role;
+GRANT UPDATE (wrapped_dek, dek_nonce, key_version)
+    ON vault_secrets TO vault_kms_role;
 
 -- --------------------------------------------------------------- functions
 -- RLS policy expressions evaluate app_current_tenant() as the querying role.

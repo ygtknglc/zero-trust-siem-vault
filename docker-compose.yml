@@ -31,6 +31,9 @@ services:
       DB_NAME: ${POSTGRES_DB:-vault}
       DB_USER: vault_app_role
       DB_PASSWORD: ${VAULT_APP_PASSWORD:-vault_app_dev_pw}
+      VAULT_KEK_CURRENT_VERSION: ${VAULT_KEK_CURRENT_VERSION}
+      VAULT_KEK_V1: ${VAULT_KEK_V1}
+      VAULT_KEK_V2: ${VAULT_KEK_V2}
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
     healthcheck:

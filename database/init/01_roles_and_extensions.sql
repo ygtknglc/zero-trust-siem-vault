@@ -12,6 +12,8 @@ CREATE ROLE siem_worker_role LOGIN PASSWORD 'siem_worker_dev_pw'
     NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
 CREATE ROLE auditor_ro_role  LOGIN PASSWORD 'auditor_ro_dev_pw'
     NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+CREATE ROLE vault_kms_role   LOGIN PASSWORD 'vault_kms_dev_pw'
+    NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
 
 -- pgcrypto lives in its own schema so that the blanket REVOKE on schema public
 -- (05_grants.sql) does not affect it. Only vault_owner (hash-chain trigger, F4) gets access.

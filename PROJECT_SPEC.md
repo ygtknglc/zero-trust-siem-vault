@@ -135,6 +135,7 @@ zero-trust-siem-vault/
 | `vault_app_role` | ✅ | API servisi |
 | `siem_worker_role` | ✅ | SIEM worker |
 | `auditor_ro_role` | ✅ | Salt okunur denetçi (opsiyonel, README demosu için) |
+| `vault_kms_role` | ✅ | KEK rotasyon aracı (tüm kiracılarda yalnızca DEK sarma kolonlarını okur/günceller; şifreli veriye ve düz metne erişmez) |
 
 > **Kritik:** Tablo sahibi RLS'yi atlar. Bu yüzden uygulama rolleri hiçbir tablonun sahibi olmaz ve tüm RLS'li tablolarda `FORCE ROW LEVEL SECURITY` açıktır.
 
@@ -242,6 +243,8 @@ Politikalar:
 | | `api_keys`, `users` | SELECT + **kolon bazlı** `UPDATE (is_revoked, revoked_at, revoked_reason)` |
 | | `blocked_ips` | INSERT, UPDATE |
 | | `detection_rules` | SELECT |
+| `auditor_ro_role` | `audit_logs`, `security_alerts`, `chain_anchors` | SELECT (RLS ile kendi kiracısı) |
+| `vault_kms_role` | `vault_secrets` | **kolon bazlı** `SELECT (secret_id, tenant_id, wrapped_dek, dek_nonce, key_version)` + **kolon bazlı** `UPDATE (wrapped_dek, dek_nonce, key_version)` |
 
 `REVOKE ALL ON SCHEMA public FROM PUBLIC;` ile başla.
 
@@ -339,10 +342,10 @@ async def tenant_transaction(tenant_id: UUID):
 ### 7.2 Envelope encryption (`core/crypto.py`)
 - **KEK** (Key Encryption Key): 32 byte, `.env`'den (`VAULT_KEK_V1`, `VAULT_KEK_V2`...); DB'de **asla** saklanmaz.
 - Her sır için rastgele 32 byte **DEK** üretilir.
-- Veri: `AESGCM(DEK).encrypt(nonce, plaintext, aad)` → `ciphertext` + 16 byte `auth_tag` (ayrı kolonlara ayrılır)
-- DEK: `AESGCM(KEK_vN).encrypt(dek_nonce, DEK, aad)` → `wrapped_dek`
-- **AAD = `tenant_id || secret_id || key_version`** → DBA şifreli veriyi başka satıra/kiracıya kopyalarsa çözme `InvalidTag` ile başarısız olur.
-- `rotate_kek(old_version, new_version)`: yalnızca `wrapped_dek`'leri yeniden sarar, veriyi yeniden şifrelemez (envelope'un asıl avantajı — README'de göster).
+- Veri: `AESGCM(DEK).encrypt(nonce, plaintext, data_aad)` → `ciphertext` + 16 byte `auth_tag` (ayrı kolonlara ayrılır)
+- DEK: `AESGCM(KEK_vN).encrypt(dek_nonce, DEK, wrap_aad)` → `wrapped_dek`
+- **Veri AAD'si = `tenant_id || secret_id`** (32 byte sabit binary UUID), **DEK sarma AAD'si = `tenant_id || secret_id || uint32_be(kek_version)`** (36 byte sabit binary) → DBA şifreli veriyi veya sarılı DEK'i başka satıra/kiracıya kopyalarsa çözme `InvalidTag` ile başarısız olur; `kek_version` veri AAD'sinde olmadığı için KEK rotasyonu `ciphertext`'e dokunmadan yalnızca DEK'i yeniden sarar.
+- `rotate_kek(old_version, new_version)`: `vault_kms_role` ile batch'ler halinde yalnızca `wrapped_dek`, `dek_nonce` ve `key_version` kolonlarını günceller, veriyi yeniden şifrelemez (envelope'un asıl avantajı — README'de göster).
 - `KeyProvider` arayüzü: `LocalKeyProvider` uygulanır; ileride `KmsKeyProvider` eklenebilecek şekilde.
 
 ### 7.3 Kimlik doğrulama
