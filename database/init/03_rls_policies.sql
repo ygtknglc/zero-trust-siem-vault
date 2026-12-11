@@ -164,4 +164,13 @@ CREATE POLICY api_keys_owner_definer_select ON api_keys
     FOR SELECT TO vault_owner
     USING (true);
 
+CREATE POLICY vault_secrets_owner_definer_select ON vault_secrets
+    FOR SELECT TO vault_owner
+    USING (true);
+
+-- Scoped strictly to pre-tenant AUTH_FAIL rows written by log_auth_failure().
+CREATE POLICY audit_logs_owner_auth_fail_insert ON audit_logs
+    FOR INSERT TO vault_owner
+    WITH CHECK (tenant_id IS NULL AND action_type = 'AUTH_FAIL');
+
 RESET ROLE;

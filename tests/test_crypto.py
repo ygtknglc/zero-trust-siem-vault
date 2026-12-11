@@ -1,6 +1,10 @@
 """F3 envelope encryption, AAD tamper detection, KEK rotation, and Vault CRUD tests."""
 import base64
+import logging
 import os
+from pathlib import Path
+import threading
+import time
 import uuid
 
 from cryptography.exceptions import InvalidTag
@@ -10,7 +14,7 @@ import pytest_asyncio
 from psycopg import errors
 
 from app.cli.rotate_kek import main as rotate_kek_cli_main
-from app.cli.rotate_kek import rotate_kek
+from app.cli.rotate_kek import rotate_kek, rotate_kek_detailed
 from app.core.crypto import (
     EncryptedSecret,
     KeyConfigurationError,
@@ -87,6 +91,8 @@ def vault_actors():
         yield {"a_tid": a_tid, "b_tid": b_tid, **actors}
     finally:
         with _connect(SUPERUSER) as su:
+            su.execute("DELETE FROM audit_logs WHERE tenant_id IN (%s, %s)", (a_tid, b_tid))
+            su.execute("DELETE FROM chain_head WHERE chain_id IN (%s, %s)", (a_tid, b_tid))
             su.execute("DELETE FROM vault_secrets WHERE tenant_id IN (%s, %s)", (a_tid, b_tid))
             su.execute("DELETE FROM api_keys WHERE tenant_id IN (%s, %s)", (a_tid, b_tid))
             su.execute("DELETE FROM users WHERE tenant_id IN (%s, %s)", (a_tid, b_tid))
@@ -571,3 +577,145 @@ async def test_vault_kms_role_cannot_read_or_modify_ciphertext_or_delete(
         with pytest.raises(errors.InsufficientPrivilege):
             kms_conn.execute(sql, params)
         kms_conn.rollback()
+
+
+# -------------------------------------------- F3 follow-up resilience tests
+@pytest.mark.asyncio
+async def test_rotate_kek_skips_and_reports_invalid_tag_rows_with_nonzero_exit(
+    vault_client, vault_actors, capsys
+):
+    hdrs = {"X-API-Key": vault_actors["a_admin"]["raw_key"]}
+    ids: list[str] = []
+    for idx in range(3):
+        resp = await vault_client.post(
+            "/v1/secrets",
+            json={"secret_name": f"corrupt_batch_{idx}", "plaintext": f"plain-{idx}"},
+            headers=hdrs,
+        )
+        assert resp.status_code == 201
+        ids.append(resp.json()["secret_id"])
+
+    corrupt_id = ids[1]
+    with _connect(SUPERUSER) as su:
+        row = su.execute(
+            "SELECT wrapped_dek FROM vault_secrets WHERE secret_id = %s",
+            (corrupt_id,),
+        ).fetchone()
+        su.execute(
+            "UPDATE vault_secrets SET wrapped_dek = %s WHERE secret_id = %s",
+            (_flip_one_bit(bytes(row[0])), corrupt_id),
+        )
+
+    exit_code = rotate_kek_cli_main(
+        ["--from", "1", "--to", "2", "--batch-size", "1", "--max-retries", "1", "--retry-delay", "0.01"]
+    )
+    captured = capsys.readouterr()
+
+    assert exit_code != 0
+    assert corrupt_id in captured.err
+    assert "DO NOT remove old KEK" in captured.err
+
+    # Healthy rows rotated to v2; corrupted row remained at v1 without infinite loop.
+    with _connect(SUPERUSER) as su:
+        versions = dict(
+            su.execute(
+                "SELECT secret_id::text, key_version FROM vault_secrets WHERE secret_id = ANY(%s)",
+                ([uuid.UUID(x) for x in ids],),
+            ).fetchall()
+        )
+    assert versions[ids[0]] == 2
+    assert versions[corrupt_id] == 1
+    assert versions[ids[2]] == 2
+
+
+@pytest.mark.asyncio
+async def test_rotate_kek_retries_locked_rows_and_fails_safely_if_lock_persists(
+    vault_client, vault_actors, capsys
+):
+    hdrs = {"X-API-Key": vault_actors["a_admin"]["raw_key"]}
+    r1 = await vault_client.post(
+        "/v1/secrets", json={"secret_name": "lock_transient", "plaintext": "p1"}, headers=hdrs
+    )
+    r2 = await vault_client.post(
+        "/v1/secrets", json={"secret_name": "lock_persistent", "plaintext": "p2"}, headers=hdrs
+    )
+    s1, s2 = r1.json()["secret_id"], r2.json()["secret_id"]
+
+    # 1. Persistent lock: SKIP LOCKED skips s2, retries exhaust, CLI returns non-zero & warns.
+    lock_conn = _connect(SUPERUSER)
+    try:
+        lock_conn.execute(
+            "SELECT 1 FROM vault_secrets WHERE secret_id = %s FOR UPDATE",
+            (s2,),
+        )
+        exit_code = rotate_kek_cli_main(
+            ["--from", "1", "--to", "2", "--max-retries", "1", "--retry-delay", "0.03"]
+        )
+        captured = capsys.readouterr()
+        assert exit_code == 1
+        assert "DO NOT remove old KEK" in captured.err
+    finally:
+        lock_conn.rollback()
+        lock_conn.close()
+
+    # 2. Transient lock on s2 released shortly after start: retry succeeds and finishes cleanly.
+    transient_conn = _connect(SUPERUSER)
+    transient_conn.execute(
+        "SELECT 1 FROM vault_secrets WHERE secret_id = %s FOR UPDATE",
+        (s2,),
+    )
+
+    def _release_soon() -> None:
+        time.sleep(0.06)
+        transient_conn.rollback()
+        transient_conn.close()
+
+    releaser = threading.Thread(target=_release_soon, daemon=True)
+    releaser.start()
+    result = rotate_kek_detailed(
+        from_version=1,
+        to_version=2,
+        max_lock_retries=5,
+        retry_delay_seconds=0.04,
+    )
+    releaser.join(timeout=2.0)
+
+    assert result.ok is True
+    assert result.remaining_unrotated == 0
+    assert (await vault_client.get(f"/v1/secrets/{s1}", headers=hdrs)).status_code == 200
+    assert (await vault_client.get(f"/v1/secrets/{s2}", headers=hdrs)).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_unknown_key_version_on_decrypt_returns_opaque_500_and_logs_distinct_cause(
+    vault_client, vault_actors, monkeypatch, caplog
+):
+    hdrs = {"X-API-Key": vault_actors["a_admin"]["raw_key"]}
+    created = await vault_client.post(
+        "/v1/secrets",
+        json={"secret_name": "unrotated.v1", "plaintext": "stranded"},
+        headers=hdrs,
+    )
+    assert created.status_code == 201
+    sid = created.json()["secret_id"]
+
+    # Prematurely drop v1 without rotating the row.
+    monkeypatch.delenv("VAULT_KEK_V1", raising=False)
+    monkeypatch.setenv("VAULT_KEK_CURRENT_VERSION", "2")
+    init_key_provider()
+
+    with caplog.at_level(logging.ERROR):
+        resp = await vault_client.get(f"/v1/secrets/{sid}", headers=hdrs)
+
+    assert resp.status_code == 500
+    assert resp.json() == {"detail": "Integrity check failed"}
+    assert any("Missing KEK version 1" in rec.getMessage() for rec in caplog.records)
+
+
+def test_docker_compose_api_uses_env_file():
+    compose_text = (Path(__file__).resolve().parents[1] / "docker-compose.yml").read_text(
+        encoding="utf-8"
+    )
+    assert "env_file:" in compose_text
+    assert "- .env" in compose_text
+    assert "VAULT_KEK_V1:" not in compose_text

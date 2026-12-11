@@ -225,7 +225,7 @@ $$;
 
 Politikalar:
 - `vault_app_role` → `USING (tenant_id = app_current_tenant()) WITH CHECK (tenant_id = app_current_tenant())`
-- `audit_logs` için `vault_app_role`: SELECT kendi kiracısı; INSERT doğrudan yapılmaz, `append_audit_log()` üzerinden yapılır (aşağıda).
+- `audit_logs` için `vault_app_role`: SELECT kendi kiracısı; INSERT **kolon bazlı** (`tenant_id, actor_id, api_key_id, action_type, target_resource, ip_address, user_agent, request_id`) ve RLS `WITH CHECK` kendi kiracısını zorlar (`created_at`, `log_id`, `chain_id`, `chain_seq`, `prev_hash`, `curr_hash` kolonlarına uygulama yazamaz).
 - `siem_worker_role` → `audit_logs`, `users`, `api_keys` üzerinde `USING (true)` SELECT politikası (tüm kiracıları görmesi gerekir). `BYPASSRLS` **verilmez**; erişim açık politika ile tanımlanır (denetlenebilirlik).
 - `vault_secrets` üzerinde `siem_worker_role` için **hiç politika yok** → SIEM şifreli veriyi bile göremez.
 
@@ -235,9 +235,9 @@ Politikalar:
 |---|---|---|
 | `vault_app_role` | `vault_secrets` | SELECT, INSERT, UPDATE, DELETE |
 | | `users`, `api_keys`, `organizations` | SELECT (+ admin endpoint'leri için gerekli minimum INSERT) |
-| | `audit_logs` | **yalnızca INSERT, SELECT** — UPDATE/DELETE/TRUNCATE **YOK** |
+| | `audit_logs` | SELECT + **kolon bazlı** `INSERT (tenant_id, actor_id, api_key_id, action_type, target_resource, ip_address, user_agent, request_id)` — UPDATE/DELETE/TRUNCATE **YOK** |
 | | `blocked_ips` | SELECT |
-| | `append_audit_log()`, `log_auth_failure()` | EXECUTE |
+| | `lookup_api_key()`, `log_auth_failure()`, `secret_exists()` | EXECUTE |
 | `siem_worker_role` | `audit_logs`, `chain_anchors` | SELECT (+ `chain_anchors` INSERT) |
 | | `security_alerts` | SELECT, INSERT, UPDATE |
 | | `api_keys`, `users` | SELECT + **kolon bazlı** `UPDATE (is_revoked, revoked_at, revoked_reason)` |
@@ -267,40 +267,47 @@ Test: `vault_app_role` ile `UPDATE audit_logs` / `DELETE FROM audit_logs` → `p
 3. Trigger fonksiyonu `SECURITY DEFINER`, sahibi `vault_owner`, `SET search_path = pg_catalog, public` ile sabitlenir (search_path hijack önlemi).
 
 ### 6.2 Kanonik serileştirme
-Hash girdisi, alanların sabit sırayla `|` ile birleştirilmiş UTF-8 metnidir; NULL → boş string; zaman damgası **UTC, mikrosaniye, ISO-8601** formatında:
+Ayraç çakışmasını (`user_agent` veya `target_resource` içinde `|` bulunması) tamamen engellemek için her alan **UTF-8 byte uzunluk ön ekiyle** kodlanır:
+- `NULL` → `-`
+- `NOT NULL` → `<octet_length>:<değer>` (ör. boş string `0:`, tire karakteri `1:-`)
+- Zaman damgası **UTC, mikrosaniye, sabit ISO-8601** formatında (`YYYY-MM-DD"T"HH24:MI:SS.US"Z"`).
+
+Kodlanmış 12 token sabit sırayla `|` ile birleştirilir:
 
 ```
-chain_id | chain_seq | tenant_id | actor_id | api_key_id | action_type |
-target_resource | host(ip_address) | user_agent | request_id |
-to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') | encode(prev_hash,'hex')
+enc(chain_id) | enc(chain_seq) | enc(tenant_id) | enc(actor_id) | enc(api_key_id) | enc(action_type) |
+enc(target_resource) | enc(host(ip_address)) | enc(user_agent) | enc(request_id) |
+enc(to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')) | enc(encode(prev_hash,'hex'))
 ```
 
-`curr_hash = digest(<yukarıdaki metin>, 'sha256')`
+`curr_hash = extensions.digest(convert_to(<yukarıdaki metin>, 'UTF8'), 'sha256')`
 
-> Python doğrulayıcı **birebir aynı** serileştirmeyi uygular. Bunun için `test_hash_chain.py` içinde "DB'nin hesapladığı hash == Python'un hesapladığı hash" testi zorunludur.
+> Python karşılığı (`backend/app/siem/chain_hash.py`) ve doğrulayıcı **birebir aynı** serileştirmeyi uygular. Bunun için `test_hash_chain.py` içinde "DB'nin hesapladığı hash == Python'un hesapladığı hash" ve `|` çakışma testleri zorunludur.
 
 ### 6.3 Genesis
 Zincir ilk kez görüldüğünde `chain_head` satırı oluşturulur:
-`last_seq = 0`, `last_hash = digest('GENESIS|' || chain_id::text, 'sha256')`
+`last_seq = 0`, `last_hash = extensions.digest('GENESIS|' || chain_id::text, 'sha256')`
 
 ### 6.4 Trigger akışı (`BEFORE INSERT ON audit_logs FOR EACH ROW`)
+> **Partition kuralı:** PostgreSQL `BEFORE FOR EACH ROW` trigger'ının satırın hedef partition'ını değiştirmesine izin vermez; ay geçişinde hata vermemek için trigger `NEW.created_at`'i **değiştirmez** (`vault_app_role`'ün `created_at` INSERT yetkisi olmadığı için değer `DEFAULT clock_timestamp()`'tan gelir). `chain_id`, `chain_seq`, `prev_hash` ve `curr_hash` ise kim ne gönderirse göndersin trigger tarafından ezilir.
+
 ```
 1. NEW.chain_id := coalesce(NEW.tenant_id, SYSTEM_CHAIN_ID)
 2. INSERT INTO chain_head ... ON CONFLICT DO NOTHING   (genesis)
 3. SELECT last_seq, last_hash FROM chain_head WHERE chain_id = NEW.chain_id FOR UPDATE
 4. NEW.chain_seq := last_seq + 1
    NEW.prev_hash := last_hash
-   NEW.created_at := clock_timestamp()        -- istemcinin verdiği zaman yok sayılır
-   NEW.curr_hash := digest(kanonik_metin, 'sha256')
+   NEW.curr_hash := extensions.digest(kanonik_metin, 'sha256')
 5. UPDATE chain_head SET last_seq = NEW.chain_seq, last_hash = NEW.curr_hash
 6. RETURN NEW
 ```
 
 Ek olarak `AFTER INSERT ... FOR EACH STATEMENT` trigger'ı → `pg_notify('audit_events', '')` (SIEM'i uyandırır).
 
-### 6.5 Yazım fonksiyonları
-- `append_audit_log(action_type, actor_id, api_key_id, target_resource, ip, user_agent, request_id)` — SECURITY DEFINER; `tenant_id`'yi **parametreden değil** `app_current_tenant()`'tan alır (kiracı sahteciliği önlenir).
-- `log_auth_failure(ip, user_agent, attempted_key_prefix, request_id)` — kiracı bağlamı olmadan çağrılabilir; `tenant_id = NULL` → SYSTEM zinciri.
+### 6.5 Yazım mekanizması ve SECURITY DEFINER yardımcılar
+- **Kiracılı olaylar (`READ`, `WRITE`, `DELETE`, `POLICY_VIOLATION`, `ADMIN`):** Ayrı bir `append_audit_log()` fonksiyonu kullanılmaz; `vault_app_role` doğrudan kolon bazlı `INSERT` yapar ve `audit_logs` üzerindeki RLS `WITH CHECK (tenant_id = app_current_tenant())` politikası kiracı sahteciliğini veritabanı düzeyinde engeller.
+- `log_auth_failure(ip, user_agent, attempted_key_prefix, request_id)` — `SECURITY DEFINER`; kiracı bağlamı olmadan çağrılabilir; `tenant_id = NULL` → `SYSTEM_CHAIN_ID` zinciri (`vault_owner`'ın `audit_logs` INSERT politikası yalnızca `tenant_id IS NULL AND action_type = 'AUTH_FAIL'` satırlarına izin verir).
+- `secret_exists(secret_id)` — `SECURITY DEFINER`; `GET/PUT/DELETE /v1/secrets/{id}` `0` satır etkilediğinde ID'nin başka bir kiracıda var olup olmadığını kontrol ederek BOLA (`POLICY_VIOLATION`) tespitini sağlar.
 
 ### 6.6 Neden zincir tek başına yetmez → Anchoring
 Superuser şunları yapabilir: satır silip sonraki tüm hash'leri **yeniden hesaplamak**, trigger'ı kapatmak, zincirin **sonunu** kesmek. Zincir kendi içinde tutarlı göründüğü için salt-DB doğrulaması bunları yakalayamaz.
@@ -488,7 +495,7 @@ Testler gerçek PostgreSQL'e karşı çalışır (Docker Compose'taki `db` servi
 | **F1 — Temel** | Docker Compose, roller, şema, partition'lar, grant'lar | `make up` temiz çalışır; rol yetki testleri geçer |
 | **F2 — İzolasyon** | RLS politikaları, `lookup_api_key`, `tenant_transaction`, API key auth, `/health` ve `/v1/whoami` | `test_rls_isolation.py` tamamen yeşil |
 | **F3 — Kriptografi** | Envelope encryption, AAD, KEK rotasyonu, şifreli Vault CRUD endpoint'leri | `test_crypto.py` yeşil; DB'de düz metin yok |
-| **F4 — Denetim zinciri** | Trigger, `chain_head`, `append_audit_log`, READ loglama, POLICY_VIOLATION | `test_hash_chain*.py` yeşil (eşzamanlılık dahil) |
+| **F4 — Denetim zinciri** | Trigger, `chain_head`, kolon bazlı audit INSERT, `log_auth_failure`, `secret_exists`, READ/POLICY_VIOLATION/ADMIN loglama | `test_hash_chain*.py` yeşil (eşzamanlılık dahil) |
 | **F5 — Anchoring + Doğrulayıcı** | `anchor.py`, `verifier.py`, 6 kontrol | Rogue DBA 4 alt senaryonun hepsi yakalanır |
 | **F6 — SIEM** | Worker, kurallar, active response, dedup | `test_siem_detections.py` yeşil |
 | **F7 — Simülatör** | `attack_scenarios.py` | Tüm senaryolar PASS, çıkış kodu 0 |

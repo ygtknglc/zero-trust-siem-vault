@@ -141,6 +141,7 @@ def two_tenants():
     finally:
         with _connect(SUPERUSER) as su:
             su.execute("DELETE FROM audit_logs WHERE tenant_id IN (%s, %s)", (a_tid, b_tid))
+            su.execute("DELETE FROM chain_head WHERE chain_id IN (%s, %s)", (a_tid, b_tid))
             su.execute("DELETE FROM vault_secrets WHERE tenant_id IN (%s, %s)", (a_tid, b_tid))
             su.execute("DELETE FROM api_keys WHERE tenant_id IN (%s, %s)", (a_tid, b_tid))
             su.execute("DELETE FROM users WHERE tenant_id IN (%s, %s)", (a_tid, b_tid))
@@ -263,13 +264,9 @@ def test_insert_with_foreign_tenant_id_triggers_with_check_error(app_conn, two_t
             (b["tenant_id"], b["user_id"], "f" * 64),
         ),
         (
-            """
-            INSERT INTO audit_logs (
-                chain_id, tenant_id, chain_seq, action_type, ip_address, prev_hash, curr_hash
-            )
-            VALUES (%s, %s, 99, 'WRITE', '10.0.0.9', '\\x00', '\\x01')
-            """,
-            (b["tenant_id"], b["tenant_id"]),
+            "INSERT INTO audit_logs (tenant_id, action_type, ip_address) "
+            "VALUES (%s, 'WRITE', '10.0.0.9')",
+            (b["tenant_id"],),
         ),
     ]
 

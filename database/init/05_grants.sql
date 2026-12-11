@@ -1,6 +1,5 @@
 -- 05_grants.sql
 -- Least-privilege grants. Runs as the bootstrap superuser.
--- Deferred to phase F4: EXECUTE on append_audit_log() / log_auth_failure() (functions do not exist yet).
 
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
 REVOKE ALL ON ALL TABLES    IN SCHEMA public FROM PUBLIC;
@@ -12,8 +11,13 @@ GRANT USAGE ON SCHEMA public TO vault_app_role, siem_worker_role, auditor_ro_rol
 -- ---------------------------------------------------------- vault_app_role
 GRANT SELECT, INSERT, UPDATE, DELETE ON vault_secrets TO vault_app_role;
 GRANT SELECT, INSERT ON organizations, users, api_keys TO vault_app_role;
--- audit_logs is append-only for the app: no UPDATE / DELETE / TRUNCATE.
-GRANT SELECT, INSERT ON audit_logs TO vault_app_role;
+-- audit_logs is append-only for the app: no UPDATE / DELETE / TRUNCATE, and
+-- column-level INSERT forbids forging created_at, log_id, chain_id, chain_seq, prev_hash, curr_hash.
+GRANT SELECT ON audit_logs TO vault_app_role;
+GRANT INSERT (
+    tenant_id, actor_id, api_key_id, action_type,
+    target_resource, ip_address, user_agent, request_id
+) ON audit_logs TO vault_app_role;
 GRANT SELECT ON blocked_ips TO vault_app_role;
 -- chain_head: intentionally no grant (only the SECURITY DEFINER trigger touches it).
 
@@ -41,5 +45,7 @@ GRANT UPDATE (wrapped_dek, dek_nonce, key_version)
 -- --------------------------------------------------------------- functions
 -- RLS policy expressions evaluate app_current_tenant() as the querying role.
 GRANT EXECUTE ON FUNCTION app_current_tenant() TO vault_app_role, auditor_ro_role;
--- Pre-tenant API key lookup is strictly for the API service.
+-- Pre-tenant API key lookup, AUTH_FAIL writer, and BOLA probe helper are strictly for the API service.
 GRANT EXECUTE ON FUNCTION lookup_api_key(text) TO vault_app_role;
+GRANT EXECUTE ON FUNCTION log_auth_failure(inet, text, text, uuid) TO vault_app_role;
+GRANT EXECUTE ON FUNCTION secret_exists(uuid) TO vault_app_role;

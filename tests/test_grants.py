@@ -6,8 +6,8 @@ import pytest
 from psycopg import errors
 
 AUDIT_INSERT = """
-INSERT INTO audit_logs (chain_id, tenant_id, chain_seq, action_type, ip_address, prev_hash, curr_hash)
-VALUES (%s, %s, 1, 'READ', '10.0.0.1', '\\x00', '\\x01')
+INSERT INTO audit_logs (tenant_id, action_type, ip_address)
+VALUES (%s, 'READ', '10.0.0.1')
 """
 
 
@@ -21,9 +21,30 @@ def assert_denied(conn, sql, params=None):
 def test_app_can_insert_and_select_audit_logs(app_conn):
     t = uuid.uuid4()
     app_conn.execute("SELECT set_config('app.current_tenant_id', %s, true)", (str(t),))
-    app_conn.execute(AUDIT_INSERT, (t, t))
+    app_conn.execute(AUDIT_INSERT, (t,))
     row = app_conn.execute("SELECT count(*) FROM audit_logs WHERE chain_id = %s", (t,)).fetchone()
     assert row[0] == 1
+
+
+def test_app_audit_logs_insert_is_column_restricted(app_conn):
+    t = uuid.uuid4()
+    app_conn.execute("SELECT set_config('app.current_tenant_id', %s, true)", (str(t),))
+    forbidden_cols = [
+        ("created_at", "now()"),
+        ("chain_id", "gen_random_uuid()"),
+        ("chain_seq", "1"),
+        ("prev_hash", "'\\x00'::bytea"),
+        ("curr_hash", "'\\x01'::bytea"),
+    ]
+    for col, expr in forbidden_cols:
+        with pytest.raises(errors.InsufficientPrivilege):
+            app_conn.execute("SAVEPOINT sp_col")
+            app_conn.execute(
+                f"INSERT INTO audit_logs (tenant_id, action_type, ip_address, {col}) "
+                f"VALUES (%s, 'READ', '10.0.0.1', {expr})",
+                (t,),
+            )
+        app_conn.execute("ROLLBACK TO SAVEPOINT sp_col")
 
 
 def test_app_cannot_update_audit_logs(app_conn):
@@ -207,6 +228,6 @@ def test_indexes_exist(superuser_conn):
 def test_audit_insert_lands_in_current_partition(app_conn):
     t = uuid.uuid4()
     app_conn.execute("SELECT set_config('app.current_tenant_id', %s, true)", (str(t),))
-    app_conn.execute(AUDIT_INSERT, (t, t))
+    app_conn.execute(AUDIT_INSERT, (t,))
     tbl = app_conn.execute("SELECT tableoid::regclass::text FROM audit_logs WHERE chain_id = %s", (t,)).fetchone()[0]
     assert tbl.startswith("audit_logs_20")

@@ -1,8 +1,9 @@
 """FastAPI entry point for the Zero-Trust Data Vault API."""
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from uuid import uuid4
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request, Response
 
 from app.api.vault import router as vault_router
 from app.core.crypto import init_key_provider, set_key_provider
@@ -24,9 +25,20 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(
     title="Zero-Trust Data Vault & Active SIEM",
-    version="0.3.0",
+    version="0.4.0",
     lifespan=lifespan,
 )
+
+
+@app.middleware("http")
+async def attach_request_id(request: Request, call_next) -> Response:
+    req_id = uuid4()
+    request.state.request_id = req_id
+    response = await call_next(request)
+    response.headers["X-Request-ID"] = str(req_id)
+    return response
+
+
 app.include_router(vault_router)
 
 
