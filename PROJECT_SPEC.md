@@ -45,8 +45,8 @@ Bu dosya projenin tek doğruluk kaynağıdır. Uygularken:
 | A4 | Rogue DBA / superuser | DB'ye tam erişim; satır silebilir, değiştirebilir, trigger kapatabilir, zinciri yeniden hesaplayabilir | Düz metni **göremez** (anahtar DB dışında); kurcalamayı **engelleyemez ama tespit eder** (dış anchor + imza) |
 
 ### 2.3 Kapsam dışı (açıkça)
-- Uygulama sunucusunun (ve dolayısıyla KEK'in) ele geçirilmesi
-- Anchor deposu ile DB'nin **aynı anda** ele geçirilmesi
+- Uygulama sunucusunun (`api`) ele geçirilmesi (bu durumda hem `VAULT_KEK_*` hem de `AUDIT_ROW_SIGNING_KEY` saldırganın eline geçeceği için düz metin görülebilir ve yeni sahte denetim satırları geçerli biçimde imzalanabilir)
+- Anchor deposu (`siem` / `ANCHOR_SIGNING_KEY` + `anchors` volume'u) ile DB'nin **aynı anda** ele geçirilmesi (ör. DBA `chain_anchors` tuzak telini silerken aynı anda dış `anchors.jsonl` dosyasını da silerse/yeniden imzalarsa)
 - Ağ katmanı DDoS, TLS sonlandırma (README'de not düşülür)
 - Gerçek KMS/HSM entegrasyonu (yerel KEK ile simüle edilir; arayüz KMS'e geçişe hazır tasarlanır)
 
@@ -179,6 +179,7 @@ Tüm PK'ler `uuid` (`gen_random_uuid()`), zamanlar `timestamptz`.
 - `action_type text CHECK (IN ('READ','WRITE','DELETE','AUTH_FAIL','POLICY_VIOLATION','ADMIN'))`
 - `target_resource text`, `ip_address inet NOT NULL`, `user_agent text`
 - `request_id uuid` (korelasyon için)
+- `app_sig bytea` (API katmanının `AUDIT_ROW_SIGNING_KEY` Ed25519 özel anahtarıyla satır alanları üzerinden ürettiği gerçeklik imzası)
 - `prev_hash bytea NOT NULL`, `curr_hash bytea NOT NULL`
 - `created_at timestamptz NOT NULL DEFAULT clock_timestamp()`
 - `PRIMARY KEY (log_id, created_at)` (partition key PK'de olmak zorunda)
@@ -225,7 +226,7 @@ $$;
 
 Politikalar:
 - `vault_app_role` → `USING (tenant_id = app_current_tenant()) WITH CHECK (tenant_id = app_current_tenant())`
-- `audit_logs` için `vault_app_role`: SELECT kendi kiracısı; INSERT **kolon bazlı** (`tenant_id, actor_id, api_key_id, action_type, target_resource, ip_address, user_agent, request_id`) ve RLS `WITH CHECK` kendi kiracısını zorlar (`created_at`, `log_id`, `chain_id`, `chain_seq`, `prev_hash`, `curr_hash` kolonlarına uygulama yazamaz).
+- `audit_logs` için `vault_app_role`: SELECT kendi kiracısı; INSERT **kolon bazlı** (`tenant_id, actor_id, api_key_id, action_type, target_resource, ip_address, user_agent, request_id, app_sig`) ve RLS `WITH CHECK` kendi kiracısını zorlar (`created_at`, `log_id`, `chain_id`, `chain_seq`, `prev_hash`, `curr_hash` kolonlarına uygulama yazamaz).
 - `siem_worker_role` → `audit_logs`, `users`, `api_keys` üzerinde `USING (true)` SELECT politikası (tüm kiracıları görmesi gerekir). `BYPASSRLS` **verilmez**; erişim açık politika ile tanımlanır (denetlenebilirlik).
 - `vault_secrets` üzerinde `siem_worker_role` için **hiç politika yok** → SIEM şifreli veriyi bile göremez.
 
@@ -235,7 +236,7 @@ Politikalar:
 |---|---|---|
 | `vault_app_role` | `vault_secrets` | SELECT, INSERT, UPDATE, DELETE |
 | | `users`, `api_keys`, `organizations` | SELECT (+ admin endpoint'leri için gerekli minimum INSERT) |
-| | `audit_logs` | SELECT + **kolon bazlı** `INSERT (tenant_id, actor_id, api_key_id, action_type, target_resource, ip_address, user_agent, request_id)` — UPDATE/DELETE/TRUNCATE **YOK** |
+| | `audit_logs` | SELECT + **kolon bazlı** `INSERT (tenant_id, actor_id, api_key_id, action_type, target_resource, ip_address, user_agent, request_id, app_sig)` — UPDATE/DELETE/TRUNCATE **YOK** |
 | | `blocked_ips` | SELECT |
 | | `lookup_api_key()`, `log_auth_failure()`, `secret_exists()` | EXECUTE |
 | `siem_worker_role` | `audit_logs`, `chain_anchors` | SELECT (+ `chain_anchors` INSERT) |
@@ -272,12 +273,13 @@ Ayraç çakışmasını (`user_agent` veya `target_resource` içinde `|` bulunma
 - `NOT NULL` → `<octet_length>:<değer>` (ör. boş string `0:`, tire karakteri `1:-`)
 - Zaman damgası **UTC, mikrosaniye, sabit ISO-8601** formatında (`YYYY-MM-DD"T"HH24:MI:SS.US"Z"`).
 
-Kodlanmış 12 token sabit sırayla `|` ile birleştirilir:
+Kodlanmış 13 token sabit sırayla `|` ile birleştirilir (`app_sig` de zincire dahildir, sonradan değiştirilemez):
 
 ```
 enc(chain_id) | enc(chain_seq) | enc(tenant_id) | enc(actor_id) | enc(api_key_id) | enc(action_type) |
 enc(target_resource) | enc(host(ip_address)) | enc(user_agent) | enc(request_id) |
-enc(to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')) | enc(encode(prev_hash,'hex'))
+enc(to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')) | enc(encode(prev_hash,'hex')) |
+enc(encode(app_sig,'hex'))
 ```
 
 `curr_hash = extensions.digest(convert_to(<yukarıdaki metin>, 'UTF8'), 'sha256')`
@@ -319,18 +321,21 @@ Superuser şunları yapabilir: satır silip sonraki tüm hash'leri **yeniden hes
 - `anchors/anchors.jsonl` dosyasına **append-only** (`'a'` modu + `flush` + `os.fsync`) yazılır (yalnızca `siem` konteynerinin mount ettiği ayrı `anchors` Docker volume'u; `db` ve `api` bu volume'u mount etmez). Kopyası kolaylık için `chain_anchors` tablosuna da yazılır, ancak doğrulayıcı **yalnızca dış dosyayı** doğruluk kaynağı kabul eder.
 - İsteğe bağlı genişletme (stretch): MinIO + S3 Object Lock.
 
-**Doğrulayıcı (`siem/verifier.py`, `siem_worker_role` + `ANCHOR_PUBLIC_KEY`) şunları kontrol eder:**
+**Doğrulayıcı (`siem/verifier.py`, `siem_worker_role` + `ANCHOR_PUBLIC_KEY` + `AUDIT_ROW_PUBLIC_KEY`) şunları kontrol eder:**
 1. Her zincirde `chain_seq` 1'den başlayıp boşluksuz artıyor mu → **silme / ekleme tespiti** (ilk boşluğun seq'i raporlanır)
 2. Her satırın `prev_hash`'i bir önceki satırın `curr_hash`'ine eşit mi → **zincir kopukluğu**
-3. Her satırın `curr_hash`'i (`SELECT host(ip_address)` ham metniyle) yeniden hesaplanınca tutuyor mu → **alan değişikliği** (değişen `log_id` raporlanır)
+3. Her satırın `curr_hash`'i (`SELECT host(ip_address)` ham metni ve `app_sig` ile) yeniden hesaplanınca tutuyor mu → **alan değişikliği** (değişen `log_id` raporlanır)
 4. Dış anchor dosyasındaki her imzalı `(seq, hash)` DB'deki ilgili satırla eşleşiyor mu → **zincirin yeniden hesaplanması** tespiti
 5. DB'deki son `seq` < son anchor'daki `seq` mi → **sondan kesme (truncation)** tespiti
-6. Anchor Ed25519 imzaları ve `prev_anchor_hash` satır zinciri geçerli mi → **anchor dosyasının kurcalanması / satır silinmesi**
-7. `trg_audit_logs_hash_chain` tetikleyicisi `pg_trigger` üzerinde ana tablo ve tüm partition'larda etkin mi (`tgenabled`) → **trigger kapatılması / silinmesi**
+6. Anchor Ed25519 imzaları, `prev_anchor_hash` satır zinciri ve **dosya kesme/silme tuzak telleri** geçerli mi → `ANCHOR_FILE_TAMPER`, DB `chain_anchors` kopyası dosyadan ilerideyse `ANCHOR_FILE_TRUNCATED`, dosya yok/boş ama `audit_logs`'ta `ANCHOR_INTERVAL_SECONDS`'tan eski satır varsa `ANCHOR_FILE_MISSING`
+7. `trg_audit_logs_hash_chain` tetikleyicisi `pg_trigger` üzerinde ana tablo ve tüm partition'larda etkin mi (`tgenabled`) → **kalıcı trigger kapatılması / silinmesi** (Not: oturum bazlı `SET session_replication_role = replica` katalogdaki `tgenabled` değerini değiştirmez; bunu 8. kontrol yakalar)
+8. Her satırın `app_sig` Ed25519 imzası (`AUDIT_ROW_SIGNING_KEY` yalnızca `api` servisindedir) `AUDIT_ROW_PUBLIC_KEY` ile doğrulanıyor mu → **`replica` modunda trigger atlanarak zincir sonuna eklenen sahte satırların (`FORGED_ROW`) tespiti**
 
 Her ihlal → `security_alerts` tablosuna `CRITICAL` alarm (`rule_id = 'CHAIN_INTEGRITY'`, `dedup_key = chain|tür|seq`, SYSTEM zinciri ve global ihlallerde `tenant_id = NULL`), `evidence` içinde: `chain_id`, ihlal türü, ilk bozuk `log_id`/`chain_seq`, beklenen vs bulunan hash.
 
-Doğrulama artımlı yapılır: başlangıç noktası DB'deki bir checkpoint **değil**, dış dosyadaki **son doğrulanmış anchor** kaydıdır (böylece Rogue DBA bir DB checkpoint'ini ileri sararak doğrulayıcıyı atlatamaz); tam doğrulama `--full` bayrağıyla genesis'ten (`seq = 1`) başlar.
+**Artımlı vs Tam (`--full`) doğrulama garantileri:**
+- **Artımlı doğrulama (`VERIFY_INTERVAL_SECONDS`, varsayılan 30 sn):** Başlangıç noktası DB checkpoint'i değil, dış dosyadaki **son doğrulanmış anchor** kaydıdır. Son anchor'daki hash eşleşmesini, sondan kesmeyi, zincirin yeniden hesaplanmasını ve son anchor'dan *sonra* eklenen yeni satırları hızlıca doğrular; ancak son anchor'dan **önceki** eski bir satırda zincir yeniden hesaplanmadan yapılan tek kolonluk değişikliği taramaz.
+- **Periyodik tam doğrulama (`FULL_VERIFY_INTERVAL_SECONDS`, varsayılan 300 sn / `--full`):** Genesis'ten (`seq = 1`) son satıra kadar tüm geçmiş satırları tarayarak anchor öncesi tekil kolon değişikliklerini de kesin olarak yakalar.
 
 ---
 

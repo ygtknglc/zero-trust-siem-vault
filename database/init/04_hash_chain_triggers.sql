@@ -77,7 +77,8 @@ BEGIN
         public.canonical_audit_field(
             pg_catalog.to_char(NEW.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
         ) || '|' ||
-        public.canonical_audit_field(pg_catalog.encode(NEW.prev_hash, 'hex'));
+        public.canonical_audit_field(pg_catalog.encode(NEW.prev_hash, 'hex')) || '|' ||
+        public.canonical_audit_field(pg_catalog.encode(NEW.app_sig, 'hex'));
 
     NEW.curr_hash := extensions.digest(
         pg_catalog.convert_to(v_canonical, 'UTF8'),
@@ -124,7 +125,8 @@ CREATE FUNCTION log_auth_failure(
     p_ip               inet,
     p_user_agent       text,
     p_attempted_prefix text,
-    p_request_id       uuid
+    p_request_id       uuid,
+    p_app_sig          bytea DEFAULT NULL
 )
 RETURNS void
 LANGUAGE plpgsql
@@ -148,7 +150,8 @@ BEGIN
         target_resource,
         ip_address,
         user_agent,
-        request_id
+        request_id,
+        app_sig
     )
     VALUES (
         NULL,
@@ -158,7 +161,8 @@ BEGIN
         v_target,
         p_ip,
         p_user_agent,
-        p_request_id
+        p_request_id,
+        p_app_sig
     );
 END;
 $$;

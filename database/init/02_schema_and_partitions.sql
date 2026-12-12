@@ -71,6 +71,7 @@ CREATE TABLE audit_logs (
     ip_address       inet NOT NULL,
     user_agent       text,
     request_id       uuid,
+    app_sig          bytea,             -- Ed25519 signature by API (`AUDIT_ROW_SIGNING_KEY`)
     prev_hash        bytea NOT NULL,
     curr_hash        bytea NOT NULL,
     created_at       timestamptz NOT NULL DEFAULT clock_timestamp(),

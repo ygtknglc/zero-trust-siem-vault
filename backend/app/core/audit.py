@@ -1,12 +1,8 @@
-"""Application-layer audit log writers.
+"""Application-layer audit log writers with Ed25519 per-row authenticity signatures.
 
-Two distinct transaction patterns are used deliberately:
-1. `write_audit_in_tx()` appends inside the caller's active `tenant_transaction`
-   (right before COMMIT so the `chain_head` row lock is held briefly, and data
-   never commits or returns if the audit insert fails).
-2. `commit_auth_failure()`, `commit_policy_violation()`, and `commit_integrity_failure()`
-   open and COMMIT their own dedicated transaction so security events survive even
-   when the HTTP handler subsequently raises 401, 403, 404, or 500.
+Every row written by the API carries `app_sig` signed under `AUDIT_ROW_SIGNING_KEY`
+(which exists exclusively in the `api` container, never in `db` or `siem`), preventing
+a Rogue DBA from appending forged rows via `SET session_replication_role = replica`.
 """
 from typing import Literal
 from uuid import UUID, uuid4
@@ -15,6 +11,7 @@ from fastapi import Request
 import psycopg
 
 from app.core.db import get_pool, tenant_transaction
+from app.siem.chain_hash import sign_audit_row_fields
 
 AuditAction = Literal["READ", "WRITE", "DELETE", "AUTH_FAIL", "POLICY_VIOLATION", "ADMIN"]
 
@@ -45,14 +42,24 @@ async def write_audit_in_tx(
     user_agent: str | None,
     request_id: UUID,
 ) -> None:
-    """Insert an audit row using only the columns permitted to `vault_app_role`."""
+    """Sign and insert an audit row using only the columns permitted to `vault_app_role`."""
+    app_sig = sign_audit_row_fields(
+        tenant_id=tenant_id,
+        actor_id=actor_id,
+        api_key_id=api_key_id,
+        action_type=action_type,
+        target_resource=target_resource,
+        ip_address=ip_address,
+        user_agent=user_agent,
+        request_id=request_id,
+    )
     await conn.execute(
         """
         INSERT INTO audit_logs (
             tenant_id, actor_id, api_key_id, action_type,
-            target_resource, ip_address, user_agent, request_id
+            target_resource, ip_address, user_agent, request_id, app_sig
         )
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             tenant_id,
@@ -63,6 +70,7 @@ async def write_audit_in_tx(
             ip_address,
             user_agent,
             request_id,
+            app_sig,
         ),
     )
 
@@ -84,12 +92,23 @@ async def commit_auth_failure(
     attempted_prefix: str | None,
     request_id: UUID,
 ) -> None:
-    """Record a pre-tenant `AUTH_FAIL` on the SYSTEM chain in an independent committed tx."""
+    """Sign and record a pre-tenant `AUTH_FAIL` on the SYSTEM chain in an independent committed tx."""
+    target_resource = f"key_prefix:{attempted_prefix}" if attempted_prefix else None
+    app_sig = sign_audit_row_fields(
+        tenant_id=None,
+        actor_id=None,
+        api_key_id=None,
+        action_type="AUTH_FAIL",
+        target_resource=target_resource,
+        ip_address=ip_address,
+        user_agent=user_agent,
+        request_id=request_id,
+    )
     async with get_pool().connection() as conn:
         async with conn.transaction():
             await conn.execute(
-                "SELECT log_auth_failure(%s, %s, %s, %s)",
-                (ip_address, user_agent, attempted_prefix, request_id),
+                "SELECT log_auth_failure(%s, %s, %s, %s, %s)",
+                (ip_address, user_agent, attempted_prefix, request_id, app_sig),
             )
 
 
@@ -103,7 +122,7 @@ async def commit_policy_violation(
     user_agent: str | None,
     request_id: UUID,
 ) -> None:
-    """Commit a `POLICY_VIOLATION` record in its own transaction before raising 403/404."""
+    """Commit a signed `POLICY_VIOLATION` record in its own transaction before raising 403/404."""
     async with tenant_transaction(tenant_id) as conn:
         await write_audit_in_tx(
             conn,
@@ -128,7 +147,7 @@ async def commit_integrity_failure(
     user_agent: str | None,
     request_id: UUID,
 ) -> None:
-    """Commit an `ADMIN` (`integrity:<secret_id>`) record before raising 500."""
+    """Commit a signed `ADMIN` (`integrity:<secret_id>`) record before raising 500."""
     async with tenant_transaction(tenant_id) as conn:
         await write_audit_in_tx(
             conn,

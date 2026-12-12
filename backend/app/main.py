@@ -9,17 +9,20 @@ from app.api.vault import router as vault_router
 from app.core.crypto import init_key_provider, set_key_provider
 from app.core.db import close_pool, get_pool, init_pool
 from app.core.security import Principal, authenticate_principal
+from app.siem.chain_hash import init_row_signing_key, set_row_signing_key
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    # Validate KEK presence & 32-byte lengths before accepting any traffic.
+    # Validate KEKs and the API Ed25519 row-signing key before accepting traffic.
     init_key_provider()
+    init_row_signing_key()
     await init_pool()
     try:
         yield
     finally:
         await close_pool()
+        set_row_signing_key(None)
         set_key_provider(None)
 
 

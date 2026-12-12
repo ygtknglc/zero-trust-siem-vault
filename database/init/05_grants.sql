@@ -16,7 +16,7 @@ GRANT SELECT, INSERT ON organizations, users, api_keys TO vault_app_role;
 GRANT SELECT ON audit_logs TO vault_app_role;
 GRANT INSERT (
     tenant_id, actor_id, api_key_id, action_type,
-    target_resource, ip_address, user_agent, request_id
+    target_resource, ip_address, user_agent, request_id, app_sig
 ) ON audit_logs TO vault_app_role;
 GRANT SELECT ON blocked_ips TO vault_app_role;
 -- chain_head: intentionally no grant (only the SECURITY DEFINER trigger touches it).
@@ -47,5 +47,5 @@ GRANT UPDATE (wrapped_dek, dek_nonce, key_version)
 GRANT EXECUTE ON FUNCTION app_current_tenant() TO vault_app_role, auditor_ro_role;
 -- Pre-tenant API key lookup, AUTH_FAIL writer, and BOLA probe helper are strictly for the API service.
 GRANT EXECUTE ON FUNCTION lookup_api_key(text) TO vault_app_role;
-GRANT EXECUTE ON FUNCTION log_auth_failure(inet, text, text, uuid) TO vault_app_role;
+GRANT EXECUTE ON FUNCTION log_auth_failure(inet, text, text, uuid, bytea) TO vault_app_role;
 GRANT EXECUTE ON FUNCTION secret_exists(uuid) TO vault_app_role;

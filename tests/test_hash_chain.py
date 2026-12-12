@@ -18,6 +18,9 @@ from app.siem.chain_hash import (
     canonicalize_audit_record,
     compute_entry_hash,
     compute_genesis_hash,
+    init_row_signing_key,
+    set_row_signing_key,
+    sign_audit_row_fields,
 )
 from conftest import SUPERUSER, _connect
 
@@ -28,8 +31,9 @@ def _fetch_chain_rows(conn: psycopg.Connection, chain_id: uuid.UUID) -> list[dic
     cur = conn.execute(
         """
         SELECT log_id, chain_id, chain_seq, tenant_id, actor_id, api_key_id,
-               action_type, target_resource, ip_address, user_agent, request_id,
-               created_at, prev_hash, curr_hash, tableoid::regclass::text AS part_name
+               action_type, target_resource, pg_catalog.host(ip_address) AS ip_host,
+               user_agent, request_id, created_at, prev_hash, curr_hash, app_sig,
+               tableoid::regclass::text AS part_name
         FROM audit_logs
         WHERE chain_id = %s
         ORDER BY chain_seq ASC
@@ -46,6 +50,7 @@ def _assert_chain_intact(rows: list[dict], chain_id: uuid.UUID) -> None:
         assert row["chain_id"] == chain_id
         assert row["chain_seq"] == idx
         assert bytes(row["prev_hash"]) == expected_prev
+        app_sig = bytes(row["app_sig"]) if row["app_sig"] is not None else None
         recomputed = compute_entry_hash(
             chain_id=row["chain_id"],
             chain_seq=row["chain_seq"],
@@ -54,11 +59,12 @@ def _assert_chain_intact(rows: list[dict], chain_id: uuid.UUID) -> None:
             api_key_id=row["api_key_id"],
             action_type=row["action_type"],
             target_resource=row["target_resource"],
-            ip_address=row["ip_address"],
+            ip_host=row["ip_host"],
             user_agent=row["user_agent"],
             request_id=row["request_id"],
             created_at=row["created_at"],
             prev_hash=bytes(row["prev_hash"]),
+            app_sig=app_sig,
         )
         assert bytes(row["curr_hash"]) == recomputed
         expected_prev = bytes(row["curr_hash"])
@@ -120,6 +126,7 @@ async def audit_api_client(monkeypatch):
     monkeypatch.setenv("VAULT_KEK_CURRENT_VERSION", "1")
     monkeypatch.setenv("VAULT_KEK_V1", KEK_V1_B64)
     init_key_provider()
+    init_row_signing_key()
     await init_pool(min_size=1, max_size=4)
     transport = httpx.ASGITransport(app=app, client=("198.51.100.88", 55000))
     try:
@@ -127,6 +134,7 @@ async def audit_api_client(monkeypatch):
             yield client
     finally:
         await close_pool()
+        set_row_signing_key(None)
         set_key_provider(None)
 
 
@@ -325,9 +333,19 @@ def test_tenants_and_auth_fail_use_independent_chains_and_emit_notify(app_conn, 
             "INSERT INTO audit_logs (tenant_id, action_type, ip_address) VALUES (%s, 'WRITE', '10.2.0.1')",
             (t2,),
         )
+        auth_sig = sign_audit_row_fields(
+            tenant_id=None,
+            actor_id=None,
+            api_key_id=None,
+            action_type="AUTH_FAIL",
+            target_resource="key_prefix:abcd1234",
+            ip_address="203.0.113.9",
+            user_agent="bad-bot/1.0",
+            request_id=req_id,
+        )
         app_conn.execute(
-            "SELECT log_auth_failure('203.0.113.9', 'bad-bot/1.0', 'abcd1234', %s)",
-            (req_id,),
+            "SELECT log_auth_failure('203.0.113.9', 'bad-bot/1.0', 'abcd1234', %s, %s)",
+            (req_id, auth_sig),
         )
         app_conn.commit()
 

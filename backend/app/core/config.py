@@ -58,6 +58,10 @@ class Settings(BaseSettings):
         default=30,
         validation_alias="VERIFY_INTERVAL_SECONDS",
     )
+    full_verify_interval_seconds: int = Field(
+        default=300,
+        validation_alias="FULL_VERIFY_INTERVAL_SECONDS",
+    )
     anchor_signing_key: str | None = Field(
         default=None,
         validation_alias="ANCHOR_SIGNING_KEY",
@@ -65,6 +69,14 @@ class Settings(BaseSettings):
     anchor_public_key: str | None = Field(
         default=None,
         validation_alias="ANCHOR_PUBLIC_KEY",
+    )
+    audit_row_signing_key: str | None = Field(
+        default=None,
+        validation_alias="AUDIT_ROW_SIGNING_KEY",
+    )
+    audit_row_public_key: str | None = Field(
+        default=None,
+        validation_alias="AUDIT_ROW_PUBLIC_KEY",
     )
 
     @property

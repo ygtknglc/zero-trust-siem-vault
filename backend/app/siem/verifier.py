@@ -1,4 +1,4 @@
-"""7-point audit hash-chain and external Ed25519 anchor verifier.
+"""8-point audit hash-chain, row-authenticity, and external Ed25519 anchor verifier.
 
 Connects as `siem_worker_role` and verifies:
   1. `chain_seq` continuity (starts at 1, no gaps or duplicates) -> deletion/insertion
@@ -6,12 +6,15 @@ Connects as `siem_worker_role` and verifies:
   3. Recomputed `curr_hash` (using verbatim PG `host(ip)`)       -> column tampering
   4. External signed anchor `(seq, hash)` == DB row `curr_hash`  -> full chain recomputation
   5. DB max `chain_seq` >= latest external anchor `chain_seq`    -> tail truncation
-  6. Ed25519 anchor signatures & `prev_anchor_hash` file chain   -> anchor file tampering
+  6. Ed25519 anchor signatures, `prev_anchor_hash` file chain,   -> anchor file tampering,
+     DB `chain_anchors` truncation tripwire, & missing-file age     tail cut, or deletion
   7. `trg_audit_logs_hash_chain` active (`pg_trigger.tgenabled`) -> trigger disabled/dropped
+  8. Per-row API Ed25519 `app_sig` (`AUDIT_ROW_PUBLIC_KEY`)      -> forged rows appended via
+                                                                    `session_replication_role = replica`
 
 Incremental mode (default) starts from the latest VERIFIED external anchor per
-chain rather than any in-DB checkpoint (so a Rogue DBA cannot advance a DB
-checkpoint to skip tampered rows). `--full` verifies from genesis (`seq = 1`).
+chain rather than any in-DB checkpoint; periodic `--full` scans verify every row
+from genesis (`seq = 1`) so pre-anchor single-column edits cannot hide either.
 """
 import argparse
 from collections.abc import Sequence
@@ -37,6 +40,8 @@ from app.siem.chain_hash import (
     SYSTEM_CHAIN_ID,
     compute_entry_hash,
     compute_genesis_hash,
+    load_row_public_key,
+    verify_audit_row_signature,
 )
 
 RULE_CHAIN_INTEGRITY = "CHAIN_INTEGRITY"
@@ -206,6 +211,86 @@ def verify_anchor_file(
     return verified_by_chain, violations
 
 
+def _check_anchor_file_tripwires(
+    conn: psycopg.Connection,
+    *,
+    anchor_file: Path,
+    verified_anchors: dict[UUID, list[AnchorRecord]],
+    anchor_interval_seconds: float,
+) -> list[ChainViolation]:
+    """Check 6c/6d tripwires for tail-truncated or deleted `anchors.jsonl`.
+
+    `chain_anchors` in PostgreSQL is NEVER trusted to validate DB rows; it is used
+    strictly as a one-way tripwire when `chain_anchors` records a newer sequence
+    number than `anchors.jsonl` contains (`ANCHOR_FILE_TRUNCATED`). In addition, if
+    `anchors.jsonl` is missing or empty while `audit_logs` has rows older than
+    `ANCHOR_INTERVAL_SECONDS`, `ANCHOR_FILE_MISSING` is raised.
+    """
+    violations: list[ChainViolation] = []
+
+    # Tripwire 6c: DB `chain_anchors` mirror ahead of external `anchors.jsonl`.
+    mirror_heads = conn.execute(
+        "SELECT chain_id, max(chain_seq) FROM chain_anchors GROUP BY chain_id"
+    ).fetchall()
+    for cid_raw, db_max_seq_raw in mirror_heads:
+        cid = UUID(str(cid_raw))
+        db_max_seq = int(db_max_seq_raw)
+        chain_file_anchors = verified_anchors.get(cid, [])
+        file_max_seq = chain_file_anchors[-1].chain_seq if chain_file_anchors else 0
+        if db_max_seq > file_max_seq:
+            violations.append(
+                ChainViolation(
+                    check_number=6,
+                    violation_type="ANCHOR_FILE_TRUNCATED",
+                    chain_id=cid,
+                    log_id=None,
+                    chain_seq=db_max_seq,
+                    expected_hash=None,
+                    found_hash=None,
+                    dedup_key=f"{cid}|ANCHOR_FILE_TRUNCATED|{db_max_seq}",
+                    detail=(
+                        f"External anchor file truncated or reset: file max seq={file_max_seq} "
+                        f"< DB chain_anchors tripwire max seq={db_max_seq}"
+                    ),
+                )
+            )
+
+    # Tripwire 6d: Anchor file missing or empty when aged audit rows exist.
+    file_missing_or_empty = (not anchor_file.exists()) or not any(
+        ln.strip() for ln in anchor_file.read_text(encoding="utf-8").splitlines()
+    )
+    if file_missing_or_empty:
+        aged_rows = int(
+            conn.execute(
+                """
+                SELECT count(*)
+                FROM audit_logs
+                WHERE created_at < now() - make_interval(secs => %s)
+                """,
+                (float(anchor_interval_seconds),),
+            ).fetchone()[0]
+        )
+        if aged_rows > 0:
+            violations.append(
+                ChainViolation(
+                    check_number=6,
+                    violation_type="ANCHOR_FILE_MISSING",
+                    chain_id=None,
+                    log_id=None,
+                    chain_seq=0,
+                    expected_hash=None,
+                    found_hash=None,
+                    dedup_key="GLOBAL|ANCHOR_FILE_MISSING|0",
+                    detail=(
+                        f"Anchor file {anchor_file} is missing or empty while {aged_rows} "
+                        f"audit_logs row(s) are older than {anchor_interval_seconds}s"
+                    ),
+                )
+            )
+
+    return violations
+
+
 def _check_hash_chain_triggers_enabled(conn: psycopg.Connection) -> list[ChainViolation]:
     """Verify `trg_audit_logs_hash_chain` exists and is enabled on `audit_logs` and all partitions (Check 7)."""
     violations: list[ChainViolation] = []
@@ -278,9 +363,10 @@ def _verify_single_chain(
     *,
     chain_id: UUID,
     anchors: list[AnchorRecord],
+    row_public_key: Ed25519PublicKey,
     full: bool,
 ) -> list[ChainViolation]:
-    """Run Checks 1, 2, 3, 4, and 5 against `audit_logs` for one `chain_id`."""
+    """Run Checks 1, 2, 3, 4, 5, and 8 against `audit_logs` for one `chain_id`."""
     violations: list[ChainViolation] = []
     latest_anchor = anchors[-1] if anchors else None
 
@@ -302,7 +388,8 @@ def _verify_single_chain(
                request_id,
                created_at,
                prev_hash,
-               curr_hash
+               curr_hash,
+               app_sig
         FROM audit_logs
         WHERE chain_id = %s
           AND chain_seq >= %s
@@ -311,7 +398,6 @@ def _verify_single_chain(
         (chain_id, start_seq),
     ).fetchall()
 
-    # Determine actual max sequence in DB when rows from `start_seq` are empty.
     if rows:
         max_db_seq = int(rows[-1][2])
     else:
@@ -362,10 +448,12 @@ def _verify_single_chain(
             created_at,
             prev_hash_raw,
             curr_hash_raw,
+            app_sig_raw,
         ) = row
         seq_int = int(c_seq)
         prev_bytes = bytes(prev_hash_raw)
         curr_bytes = bytes(curr_hash_raw)
+        app_sig_bytes = bytes(app_sig_raw) if app_sig_raw is not None else None
         rows_by_seq.setdefault(seq_int, row)
 
         # Check 1: `chain_seq` continuity without gaps or duplicates.
@@ -422,7 +510,7 @@ def _verify_single_chain(
                     )
                 )
 
-        # Check 3: Recompute `curr_hash` using verbatim PostgreSQL `host(ip_address)`.
+        # Check 3: Recompute `curr_hash` (13 fields including `app_sig` and verbatim `host(ip)`).
         recomputed = compute_entry_hash(
             chain_id=c_id,
             chain_seq=seq_int,
@@ -436,6 +524,7 @@ def _verify_single_chain(
             request_id=request_id,
             created_at=created_at,
             prev_hash=prev_bytes,
+            app_sig=app_sig_bytes,
         )
         if curr_bytes != recomputed:
             violations.append(
@@ -452,6 +541,37 @@ def _verify_single_chain(
                 )
             )
 
+        # Check 8: Verify Ed25519 row authenticity signature (`app_sig` under `AUDIT_ROW_PUBLIC_KEY`).
+        sig_ok = verify_audit_row_signature(
+            app_sig=app_sig_bytes,
+            public_key=row_public_key,
+            tenant_id=tenant_id,
+            actor_id=actor_id,
+            api_key_id=api_key_id,
+            action_type=action_type,
+            target_resource=target_resource,
+            ip_host=ip_host,
+            user_agent=user_agent,
+            request_id=request_id,
+        )
+        if not sig_ok:
+            violations.append(
+                ChainViolation(
+                    check_number=8,
+                    violation_type="FORGED_ROW",
+                    chain_id=chain_id,
+                    log_id=int(log_id),
+                    chain_seq=seq_int,
+                    expected_hash=None,
+                    found_hash=app_sig_bytes.hex() if app_sig_bytes is not None else None,
+                    dedup_key=f"{chain_id}|FORGED_ROW|{seq_int}",
+                    detail=(
+                        f"Missing or invalid API Ed25519 row signature at "
+                        f"log_id={log_id} (chain_seq={seq_int})"
+                    ),
+                )
+            )
+
         prev_row_seq = seq_int
         prev_row_curr_hash = curr_bytes
 
@@ -459,11 +579,9 @@ def _verify_single_chain(
     anchors_to_compare = anchors if full else ([latest_anchor] if latest_anchor is not None else [])
     for anchor in anchors_to_compare:
         if anchor.chain_seq > max_db_seq:
-            # Already covered by Check 5 (`TRUNCATION`).
             continue
         db_row = rows_by_seq.get(anchor.chain_seq)
         if db_row is None:
-            # Row at anchored sequence was deleted while higher seq rows still exist.
             continue
         db_log_id = int(db_row[0])
         db_curr_hex = bytes(db_row[13]).hex()
@@ -536,23 +654,41 @@ def verify_all_chains(
     full: bool = False,
     anchor_file: Path | str | None = None,
     public_key: Ed25519PublicKey | None = None,
+    row_public_key: Ed25519PublicKey | None = None,
+    anchor_interval_seconds: float | None = None,
     conninfo: str | None = None,
     emit_alerts: bool = True,
 ) -> VerificationReport:
-    """Run all 7 integrity checks across `anchors.jsonl` and `audit_logs`."""
+    """Run all 8 integrity & authenticity checks across `anchors.jsonl` and `audit_logs`."""
     settings = get_settings()
     target_path = Path(anchor_file) if anchor_file is not None else Path(settings.anchor_file_path)
     pub_key = public_key if public_key is not None else load_public_key()
+    row_pub_key = row_public_key if row_public_key is not None else load_row_public_key()
+    effective_anchor_interval = (
+        float(anchor_interval_seconds)
+        if anchor_interval_seconds is not None
+        else float(settings.anchor_interval_seconds)
+    )
     dsn = conninfo if conninfo is not None else settings.siem_conninfo
 
     all_violations: list[ChainViolation] = []
 
-    # Check 6: Verify external anchor file first; never trust unverified checkpoints.
+    # Check 6a/6b: Verify external anchor file first; never trust unverified checkpoints.
     verified_anchors, file_violations = verify_anchor_file(target_path, pub_key)
     all_violations.extend(file_violations)
-    effective_full = full or bool(file_violations)
 
     with psycopg.connect(dsn, autocommit=False) as conn:
+        # Check 6c/6d: Tail-truncation (`chain_anchors` tripwire) & missing-file age check.
+        tripwire_violations = _check_anchor_file_tripwires(
+            conn,
+            anchor_file=target_path,
+            verified_anchors=verified_anchors,
+            anchor_interval_seconds=effective_anchor_interval,
+        )
+        all_violations.extend(tripwire_violations)
+
+        effective_full = full or bool(file_violations) or bool(tripwire_violations)
+
         # Check 7: Verify hash-chain trigger is active on `audit_logs` and all partitions.
         all_violations.extend(_check_hash_chain_triggers_enabled(conn))
 
@@ -567,6 +703,7 @@ def verify_all_chains(
                 conn,
                 chain_id=cid,
                 anchors=verified_anchors.get(cid, []),
+                row_public_key=row_pub_key,
                 full=effective_full,
             )
             all_violations.extend(chain_violations)
@@ -574,7 +711,7 @@ def verify_all_chains(
         alerts_inserted = _persist_violations(conn, all_violations) if emit_alerts else 0
 
     failed_checks = {v.check_number for v in all_violations}
-    checks_passed = {num: (num not in failed_checks) for num in range(1, 8)}
+    checks_passed = {num: (num not in failed_checks) for num in range(1, 9)}
 
     return VerificationReport(
         violations=tuple(all_violations),
@@ -585,7 +722,7 @@ def verify_all_chains(
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Verify audit hash chains against external Ed25519 anchors.",
+        description="Verify audit hash chains, API row signatures, and external Ed25519 anchors.",
     )
     parser.add_argument(
         "--full",

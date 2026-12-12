@@ -75,9 +75,12 @@ services:
       SIEM_DB_PASSWORD: ${SIEM_WORKER_PASSWORD:-siem_worker_dev_pw}
       ANCHOR_SIGNING_KEY: ${ANCHOR_SIGNING_KEY}
       ANCHOR_PUBLIC_KEY: ${ANCHOR_PUBLIC_KEY}
+      # Only the PUBLIC half of the API row-authenticity key is exposed to `siem`.
+      AUDIT_ROW_PUBLIC_KEY: ${AUDIT_ROW_PUBLIC_KEY}
       ANCHOR_FILE_PATH: /var/lib/zerovault/anchors/anchors.jsonl
       ANCHOR_INTERVAL_SECONDS: ${ANCHOR_INTERVAL_SECONDS:-60}
       VERIFY_INTERVAL_SECONDS: ${VERIFY_INTERVAL_SECONDS:-30}
+      FULL_VERIFY_INTERVAL_SECONDS: ${FULL_VERIFY_INTERVAL_SECONDS:-300}
     command: ["python", "-m", "app.siem.worker"]
     volumes:
       # Mounted EXCLUSIVELY by siem; neither db nor api has access to this volume.
