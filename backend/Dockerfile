@@ -5,7 +5,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-RUN groupadd --system appgroup && useradd --system --gid appgroup --no-create-home appuser
+RUN groupadd --system appgroup \
+    && useradd --system --gid appgroup --no-create-home appuser \
+    && mkdir -p /var/lib/zerovault/anchors \
+    && chown -R appuser:appgroup /var/lib/zerovault
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt

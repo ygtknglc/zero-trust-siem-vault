@@ -2,6 +2,12 @@
 
 Bit-for-bit identical to `canonical_audit_field()` and `audit_logs_hash_chain_trg()`
 in `database/init/04_hash_chain_triggers.sql`. Shared with the F5 chain verifier.
+
+IMPORTANT on `ip_address` vs `ip_host`:
+Python's `ipaddress` normalizes IPv4-compatible IPv6 addresses like `'::1.2.3.4'`
+to `'::102:304'`, whereas PostgreSQL `pg_catalog.host('::1.2.3.4'::inet)` returns
+`'::1.2.3.4'`. When verifying rows read from PostgreSQL, select `host(ip_address)`
+as text and pass it via `ip_host=...` so zero Python IP reformatting occurs.
 """
 from datetime import datetime, timezone
 import hashlib
@@ -34,7 +40,7 @@ def format_utc_timestamp(created_at: datetime) -> str:
 
 
 def format_ip_host(ip_address: IPAddressLike) -> str:
-    """Match PostgreSQL `pg_catalog.host(inet)` (compressed IP without `/prefix`)."""
+    """Fallback IP formatter when PostgreSQL `host(ip_address)` text is not supplied directly."""
     return ip_interface(str(ip_address)).ip.compressed
 
 
@@ -50,6 +56,17 @@ def _uuid_str(value: UUID | str | None) -> str | None:
     return str(UUID(str(value))).lower()
 
 
+def _resolve_ip_field(
+    ip_address: IPAddressLike | None,
+    ip_host: str | None,
+) -> str:
+    if ip_host is not None:
+        return ip_host
+    if ip_address is not None:
+        return format_ip_host(ip_address)
+    raise ValueError("Either `ip_host` (verbatim PG `host(ip_address)`) or `ip_address` is required")
+
+
 def canonicalize_audit_record(
     *,
     chain_id: UUID | str,
@@ -59,7 +76,8 @@ def canonicalize_audit_record(
     api_key_id: UUID | str | None,
     action_type: str,
     target_resource: str | None,
-    ip_address: IPAddressLike,
+    ip_address: IPAddressLike | None = None,
+    ip_host: str | None = None,
     user_agent: str | None,
     request_id: UUID | str | None,
     created_at: datetime,
@@ -77,7 +95,7 @@ def canonicalize_audit_record(
         _uuid_str(api_key_id),
         action_type,
         target_resource,
-        format_ip_host(ip_address),
+        _resolve_ip_field(ip_address, ip_host),
         user_agent,
         _uuid_str(request_id),
         format_utc_timestamp(created_at),
@@ -95,7 +113,8 @@ def compute_entry_hash(
     api_key_id: UUID | str | None,
     action_type: str,
     target_resource: str | None,
-    ip_address: IPAddressLike,
+    ip_address: IPAddressLike | None = None,
+    ip_host: str | None = None,
     user_agent: str | None,
     request_id: UUID | str | None,
     created_at: datetime,
@@ -111,6 +130,7 @@ def compute_entry_hash(
         action_type=action_type,
         target_resource=target_resource,
         ip_address=ip_address,
+        ip_host=ip_host,
         user_agent=user_agent,
         request_id=request_id,
         created_at=created_at,

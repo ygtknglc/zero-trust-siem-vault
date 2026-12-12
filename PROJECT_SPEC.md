@@ -313,22 +313,24 @@ Ek olarak `AFTER INSERT ... FOR EACH STATEMENT` trigger'ı → `pg_notify('audit
 Superuser şunları yapabilir: satır silip sonraki tüm hash'leri **yeniden hesaplamak**, trigger'ı kapatmak, zincirin **sonunu** kesmek. Zincir kendi içinde tutarlı göründüğü için salt-DB doğrulaması bunları yakalayamaz.
 
 **Çözüm — dış anchoring (`siem/anchor.py`):**
-- Her `ANCHOR_INTERVAL_SECONDS` (varsayılan 60 sn) her zincir için `(chain_id, last_seq, last_hash, timestamp)` alınır.
-- Bu kayıt, **DB dışında tutulan** Ed25519 özel anahtarıyla (`ANCHOR_SIGNING_KEY`, env/secret dosyası) imzalanır.
-- `anchors/anchors.jsonl` dosyasına **append-only** yazılır (ayrı Docker volume; DB konteyneri bu volume'u mount etmez). Ayrıca `chain_anchors` tablosuna da kopyası yazılır.
+- Her `ANCHOR_INTERVAL_SECONDS` (varsayılan 60 sn) `audit_logs`'tan her zincir için son commit edilmiş `(chain_id, chain_seq, curr_hash)` (`SELECT DISTINCT ON (chain_id)`) alınır; son anchor'dan beri ilerlememiş zincirler atlanır.
+- Anchor kaydı `{anchored_at, chain_id, chain_seq, curr_hash_hex, prev_anchor_hash}` kanonik JSON'u üzerinden, **yalnızca `siem` servisinde bulunan** Ed25519 özel anahtarıyla (`ANCHOR_SIGNING_KEY`, DB ve `api` servisinde asla bulunmaz) imzalanır.
+- `prev_anchor_hash`, dosyadaki bir önceki anchor satırının SHA-256 özetidir (ilk satırda sabit genesis özeti); böylece `anchors.jsonl` içinden aradan/baştan satır silinmesi de tespit edilir.
+- `anchors/anchors.jsonl` dosyasına **append-only** (`'a'` modu + `flush` + `os.fsync`) yazılır (yalnızca `siem` konteynerinin mount ettiği ayrı `anchors` Docker volume'u; `db` ve `api` bu volume'u mount etmez). Kopyası kolaylık için `chain_anchors` tablosuna da yazılır, ancak doğrulayıcı **yalnızca dış dosyayı** doğruluk kaynağı kabul eder.
 - İsteğe bağlı genişletme (stretch): MinIO + S3 Object Lock.
 
-**Doğrulayıcı (`siem/verifier.py`) şunları kontrol eder:**
+**Doğrulayıcı (`siem/verifier.py`, `siem_worker_role` + `ANCHOR_PUBLIC_KEY`) şunları kontrol eder:**
 1. Her zincirde `chain_seq` 1'den başlayıp boşluksuz artıyor mu → **silme / ekleme tespiti** (ilk boşluğun seq'i raporlanır)
 2. Her satırın `prev_hash`'i bir önceki satırın `curr_hash`'ine eşit mi → **zincir kopukluğu**
-3. Her satırın `curr_hash`'i yeniden hesaplanınca tutuyor mu → **alan değişikliği** (değişen `log_id` raporlanır)
+3. Her satırın `curr_hash`'i (`SELECT host(ip_address)` ham metniyle) yeniden hesaplanınca tutuyor mu → **alan değişikliği** (değişen `log_id` raporlanır)
 4. Dış anchor dosyasındaki her imzalı `(seq, hash)` DB'deki ilgili satırla eşleşiyor mu → **zincirin yeniden hesaplanması** tespiti
 5. DB'deki son `seq` < son anchor'daki `seq` mi → **sondan kesme (truncation)** tespiti
-6. Anchor imzaları geçerli mi → anchor dosyasının kurcalanması
+6. Anchor Ed25519 imzaları ve `prev_anchor_hash` satır zinciri geçerli mi → **anchor dosyasının kurcalanması / satır silinmesi**
+7. `trg_audit_logs_hash_chain` tetikleyicisi `pg_trigger` üzerinde ana tablo ve tüm partition'larda etkin mi (`tgenabled`) → **trigger kapatılması / silinmesi**
 
-Her ihlal → `CRITICAL` alarm, `evidence` içinde: `chain_id`, ihlal türü, ilk bozuk `log_id`/`chain_seq`, beklenen vs bulunan hash.
+Her ihlal → `security_alerts` tablosuna `CRITICAL` alarm (`rule_id = 'CHAIN_INTEGRITY'`, `dedup_key = chain|tür|seq`, SYSTEM zinciri ve global ihlallerde `tenant_id = NULL`), `evidence` içinde: `chain_id`, ihlal türü, ilk bozuk `log_id`/`chain_seq`, beklenen vs bulunan hash.
 
-Doğrulama artımlı yapılır: son doğrulanan `(chain_id, seq)` worker belleğinde/tabloda tutulur; tam doğrulama `--full` bayrağıyla.
+Doğrulama artımlı yapılır: başlangıç noktası DB'deki bir checkpoint **değil**, dış dosyadaki **son doğrulanmış anchor** kaydıdır (böylece Rogue DBA bir DB checkpoint'ini ileri sararak doğrulayıcıyı atlatamaz); tam doğrulama `--full` bayrağıyla genesis'ten (`seq = 1`) başlar.
 
 ---
 
@@ -496,7 +498,7 @@ Testler gerçek PostgreSQL'e karşı çalışır (Docker Compose'taki `db` servi
 | **F2 — İzolasyon** | RLS politikaları, `lookup_api_key`, `tenant_transaction`, API key auth, `/health` ve `/v1/whoami` | `test_rls_isolation.py` tamamen yeşil |
 | **F3 — Kriptografi** | Envelope encryption, AAD, KEK rotasyonu, şifreli Vault CRUD endpoint'leri | `test_crypto.py` yeşil; DB'de düz metin yok |
 | **F4 — Denetim zinciri** | Trigger, `chain_head`, kolon bazlı audit INSERT, `log_auth_failure`, `secret_exists`, READ/POLICY_VIOLATION/ADMIN loglama | `test_hash_chain*.py` yeşil (eşzamanlılık dahil) |
-| **F5 — Anchoring + Doğrulayıcı** | `anchor.py`, `verifier.py`, 6 kontrol | Rogue DBA 4 alt senaryonun hepsi yakalanır |
+| **F5 — Anchoring + Doğrulayıcı** | Ed25519 `anchor.py` (zincirli JSONL), `verifier.py` (7 kontrol), `06_seed_detection_rules.sql`, `siem` servisi + ayrık `anchors` volume'u | Rogue DBA senaryolarının tamamı (`test_anchoring.py`) yakalanır |
 | **F6 — SIEM** | Worker, kurallar, active response, dedup | `test_siem_detections.py` yeşil |
 | **F7 — Simülatör** | `attack_scenarios.py` | Tüm senaryolar PASS, çıkış kodu 0 |
 | **F8 — Benchmark + Doküman** | Benchmark, README, EER (Mermaid), threat model, detection_rules.md, CI | README'de sonuç tabloları, CI yeşil |

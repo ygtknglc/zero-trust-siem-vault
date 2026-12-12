@@ -33,6 +33,19 @@ services:
       DB_NAME: ${POSTGRES_DB:-vault}
       DB_USER: vault_app_role
       DB_PASSWORD: ${VAULT_APP_PASSWORD:-vault_app_dev_pw}
+      # Strip SIEM signing keys and non-app DB credentials imported by env_file.
+      ANCHOR_SIGNING_KEY: ""
+      ANCHOR_PUBLIC_KEY: ""
+      SIEM_WORKER_PASSWORD: ""
+      AUDITOR_RO_PASSWORD: ""
+      VAULT_KMS_PASSWORD: ""
+      POSTGRES_PASSWORD: ""
+    command:
+      [
+        "sh",
+        "-c",
+        "unset ANCHOR_SIGNING_KEY ANCHOR_PUBLIC_KEY SIEM_WORKER_PASSWORD AUDITOR_RO_PASSWORD VAULT_KMS_PASSWORD POSTGRES_PASSWORD && exec uvicorn app.main:app --host 0.0.0.0 --port 8000",
+      ]
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
     healthcheck:
@@ -47,5 +60,34 @@ services:
       timeout: 3s
       retries: 20
 
+  siem:
+    build:
+      context: ./backend
+    container_name: zerovault-siem
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: ${POSTGRES_DB:-vault}
+      SIEM_DB_USER: siem_worker_role
+      SIEM_DB_PASSWORD: ${SIEM_WORKER_PASSWORD:-siem_worker_dev_pw}
+      ANCHOR_SIGNING_KEY: ${ANCHOR_SIGNING_KEY}
+      ANCHOR_PUBLIC_KEY: ${ANCHOR_PUBLIC_KEY}
+      ANCHOR_FILE_PATH: /var/lib/zerovault/anchors/anchors.jsonl
+      ANCHOR_INTERVAL_SECONDS: ${ANCHOR_INTERVAL_SECONDS:-60}
+      VERIFY_INTERVAL_SECONDS: ${VERIFY_INTERVAL_SECONDS:-30}
+    command: ["python", "-m", "app.siem.worker"]
+    volumes:
+      # Mounted EXCLUSIVELY by siem; neither db nor api has access to this volume.
+      - anchors:/var/lib/zerovault/anchors
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.siem.worker", "--healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
 volumes:
   pgdata:
+  anchors:

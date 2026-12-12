@@ -40,6 +40,33 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("KMS_DB_PASSWORD", "VAULT_KMS_PASSWORD"),
     )
 
+    siem_db_user: str = Field(default="siem_worker_role", validation_alias="SIEM_DB_USER")
+    siem_db_password: str = Field(
+        default="siem_worker_dev_pw",
+        validation_alias=AliasChoices("SIEM_DB_PASSWORD", "SIEM_WORKER_PASSWORD"),
+    )
+
+    anchor_file_path: str = Field(
+        default="anchors/anchors.jsonl",
+        validation_alias="ANCHOR_FILE_PATH",
+    )
+    anchor_interval_seconds: int = Field(
+        default=60,
+        validation_alias="ANCHOR_INTERVAL_SECONDS",
+    )
+    verify_interval_seconds: int = Field(
+        default=30,
+        validation_alias="VERIFY_INTERVAL_SECONDS",
+    )
+    anchor_signing_key: str | None = Field(
+        default=None,
+        validation_alias="ANCHOR_SIGNING_KEY",
+    )
+    anchor_public_key: str | None = Field(
+        default=None,
+        validation_alias="ANCHOR_PUBLIC_KEY",
+    )
+
     @property
     def conninfo(self) -> str:
         return make_conninfo(
@@ -58,6 +85,16 @@ class Settings(BaseSettings):
             dbname=self.db_name,
             user=self.kms_db_user,
             password=self.kms_db_password,
+        )
+
+    @property
+    def siem_conninfo(self) -> str:
+        return make_conninfo(
+            host=self.db_host,
+            port=self.db_port,
+            dbname=self.db_name,
+            user=self.siem_db_user,
+            password=self.siem_db_password,
         )
 
 
