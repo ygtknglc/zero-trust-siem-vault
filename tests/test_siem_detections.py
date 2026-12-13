@@ -6,6 +6,7 @@ import time
 import uuid
 
 import httpx
+import psycopg
 import pytest
 import pytest_asyncio
 
@@ -14,6 +15,7 @@ from app.core.security import generate_api_key
 from app.main import app
 from app.siem.chain_hash import (
     SYSTEM_CHAIN_ID,
+    compute_entry_hash,
     init_row_signing_key,
     load_siem_row_signing_key,
     set_row_signing_key,
@@ -171,9 +173,11 @@ def _key_revoked(key_id: uuid.UUID) -> bool:
 def _ip_blocked(ip: str) -> bool:
     with _connect(SUPERUSER) as su:
         row = su.execute(
-            "SELECT blocked_until > now() FROM blocked_ips WHERE ip_address = %s", (ip,)
+            "SELECT 1 FROM blocked_ips WHERE %s::inet <<= ip_address "
+            "AND (blocked_until IS NULL OR blocked_until > now())",
+            (ip,),
         ).fetchone()
-    return bool(row and row[0])
+    return row is not None
 
 
 @pytest_asyncio.fixture
@@ -266,7 +270,7 @@ def test_exfil_dry_run_raises_alert_without_revoking(make_tenant):
 def test_brute_force_ip_threshold_block_dedup_and_dry_run():
     ip = _unique_ip()
     since = _max_log_id()
-    like = f"BRUTE_FORCE_IP|{ip}|%"
+    like = f"BRUTE_FORCE_IP|{ip}/32|%"
 
     _auth_fail(ip, _prefixes(9, 100))
     _run(since, ["BRUTE_FORCE_IP"])
@@ -290,7 +294,7 @@ def test_brute_force_ip_threshold_block_dedup_and_dry_run():
         admin = su.execute(
             "SELECT signer FROM audit_logs WHERE chain_id = %s AND action_type = 'ADMIN' "
             "AND target_resource LIKE %s",
-            (SYSTEM_CHAIN_ID, f"IP_BLOCKED:ip:{ip}"),
+            (SYSTEM_CHAIN_ID, f"IP_BLOCKED:ip:{ip}/32"),
         ).fetchall()
     assert admin == [("siem",)]
 
@@ -305,7 +309,7 @@ async def test_blocked_ip_gets_403_and_allowlisted_ip_is_never_blocked(make_tena
     _run(since, ["BRUTE_FORCE_IP"], allowlist=f"{LOCAL_ALLOWLIST},{allowed_ip}/32")
 
     assert _ip_blocked(blocked_ip) and not _ip_blocked(allowed_ip)
-    allowed_alert = _alerts("BRUTE_FORCE_IP", f"BRUTE_FORCE_IP|{allowed_ip}|%")
+    allowed_alert = _alerts("BRUTE_FORCE_IP", f"BRUTE_FORCE_IP|{allowed_ip}/32|%")
     assert len(allowed_alert) == 1 and allowed_alert[0][1] == "ALLOWLISTED"  # alert still raised
 
     async with _client(blocked_ip) as client:
@@ -323,12 +327,12 @@ def test_cred_stuffing_needs_distinct_prefixes_not_repeated_attempts():
     _auth_fail(same_prefix_ip, ["deadbeef"] * 8)  # many attempts, ONE prefix
     _auth_fail(spray_ip, _prefixes(4, 500))
     _run(since, ["CRED_STUFFING"])
-    assert _alerts("CRED_STUFFING", f"CRED_STUFFING|{same_prefix_ip}|%") == []
-    assert _alerts("CRED_STUFFING", f"CRED_STUFFING|{spray_ip}|%") == []  # 4 < 5
+    assert _alerts("CRED_STUFFING", f"CRED_STUFFING|{same_prefix_ip}/32|%") == []
+    assert _alerts("CRED_STUFFING", f"CRED_STUFFING|{spray_ip}/32|%") == []  # 4 < 5
 
     _auth_fail(spray_ip, _prefixes(1, 600))  # 5th distinct prefix
     _run(since, ["CRED_STUFFING"])
-    alerts = _alerts("CRED_STUFFING", f"CRED_STUFFING|{spray_ip}|%")
+    alerts = _alerts("CRED_STUFFING", f"CRED_STUFFING|{spray_ip}/32|%")
     assert len(alerts) == 1 and alerts[0][0] == "HIGH" and alerts[0][1] == "IP_BLOCKED"
     assert _ip_blocked(spray_ip) and not _ip_blocked(same_prefix_ip)
     assert _run(since, ["CRED_STUFFING"]).created == []
@@ -417,7 +421,7 @@ def test_failing_rule_does_not_stop_other_rules():
     )
     assert "EXFIL_BURST" in result.errors and "simulated rule failure" in result.errors["EXFIL_BURST"]
     assert "BRUTE_FORCE_IP" in result.rules_run
-    assert len(_alerts("BRUTE_FORCE_IP", f"BRUTE_FORCE_IP|{ip}|%")) == 1
+    assert len(_alerts("BRUTE_FORCE_IP", f"BRUTE_FORCE_IP|{ip}/32|%")) == 1
 
 
 def test_siem_state_cursor_persists_and_restart_does_not_duplicate_alerts():
@@ -444,7 +448,7 @@ def test_siem_state_cursor_persists_and_restart_does_not_duplicate_alerts():
     # "restart": rescans the recent window, the deterministic dedup_key prevents a repeat alert
     restarted = run_rules_cycle(first_cycle=True, **kwargs)
     assert restarted.created == []
-    assert len(_alerts("BRUTE_FORCE_IP", f"BRUTE_FORCE_IP|{ip}|%")) == 1
+    assert len(_alerts("BRUTE_FORCE_IP", f"BRUTE_FORCE_IP|{ip}/32|%")) == 1
 
 
 # --------------------------------------------------------------------- LISTEN
@@ -480,7 +484,7 @@ def test_worker_reacts_to_listen_notify_within_two_seconds(tmp_path):
         _auth_fail(ip, _prefixes(10, 900))
         started = time.monotonic()
         while time.monotonic() - started < 6.0:
-            if _alerts("BRUTE_FORCE_IP", f"BRUTE_FORCE_IP|{ip}|%"):
+            if _alerts("BRUTE_FORCE_IP", f"BRUTE_FORCE_IP|{ip}/32|%"):
                 break
             time.sleep(0.05)
         elapsed = time.monotonic() - started
@@ -488,6 +492,294 @@ def test_worker_reacts_to_listen_notify_within_two_seconds(tmp_path):
         stop.set()
         worker.join(timeout=5.0)
 
-    assert _alerts("BRUTE_FORCE_IP", f"BRUTE_FORCE_IP|{ip}|%"), "worker never reacted to NOTIFY"
+    assert _alerts("BRUTE_FORCE_IP", f"BRUTE_FORCE_IP|{ip}/32|%"), "worker never reacted to NOTIFY"
     assert elapsed <= 2.0, f"worker reacted too slowly: {elapsed:.2f}s"
     assert _ip_blocked(ip)
+
+
+# ========================================================= F6 AUDIT FIXES (A1-A3)
+def test_p1_replayed_or_forged_evidence_suppresses_action_and_emits_evidence_tampered(make_tenant):
+    """A1/P1: 3 genuine READs + 10 replica-mode replays (threshold 5) must NOT revoke the key."""
+    innocent = make_tenant(threshold=5)
+    since = _max_log_id()
+    _insert_signed(innocent, "READ", 3)
+
+    # Rogue DBA replays the last genuine READ row 10 times via session_replication_role = replica,
+    # keeping chain_seq, prev_hash, curr_hash, and chain_head cryptographically consistent.
+    with _connect(SUPERUSER) as su:
+        src = su.execute(
+            """
+            SELECT tenant_id, actor_id, api_key_id, action_type, target_resource,
+                   pg_catalog.host(ip_address), user_agent, request_id, signer, event_id, app_sig
+            FROM audit_logs
+            WHERE chain_id = %s
+            ORDER BY chain_seq DESC LIMIT 1
+            """,
+            (innocent["tenant_id"],),
+        ).fetchone()
+        head_seq, head_hash = su.execute(
+            "SELECT last_seq, last_hash FROM chain_head WHERE chain_id = %s",
+            (innocent["tenant_id"],),
+        ).fetchone()
+        cur_seq, cur_hash = int(head_seq), bytes(head_hash)
+
+        with su.transaction():
+            su.execute("SET LOCAL session_replication_role = replica")
+            for _ in range(10):
+                cur_seq += 1
+                now_ts = datetime.now(timezone.utc)
+                new_hash = compute_entry_hash(
+                    chain_id=innocent["tenant_id"],
+                    chain_seq=cur_seq,
+                    tenant_id=src[0],
+                    actor_id=src[1],
+                    api_key_id=src[2],
+                    action_type=src[3],
+                    target_resource=src[4],
+                    ip_host=src[5],
+                    user_agent=src[6],
+                    request_id=src[7],
+                    created_at=now_ts,
+                    prev_hash=cur_hash,
+                    signer=src[8],
+                    event_id=src[9],
+                    app_sig=bytes(src[10]),
+                )
+                su.execute(
+                    """
+                    INSERT INTO audit_logs (
+                        chain_id, chain_seq, tenant_id, actor_id, api_key_id, action_type,
+                        target_resource, ip_address, user_agent, request_id,
+                        signer, event_id, app_sig, prev_hash, curr_hash, created_at
+                    )
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        innocent["tenant_id"], cur_seq, src[0], src[1], src[2], src[3],
+                        src[4], src[5], src[6], src[7], src[8], src[9], bytes(src[10]),
+                        cur_hash, new_hash, now_ts,
+                    ),
+                )
+                cur_hash = new_hash
+            su.execute(
+                "UPDATE chain_head SET last_seq = %s, last_hash = %s WHERE chain_id = %s",
+                (cur_seq, cur_hash, innocent["tenant_id"]),
+            )
+
+    res = _run(since, ["EXFIL_BURST"])
+    assert _key_revoked(innocent["key_id"]) is False, "Innocent user's API key must NOT be revoked!"
+    assert _alerts("EXFIL_BURST", f"EXFIL_BURST|{innocent['tenant_id']}:%") == []
+
+    tampered = _alerts("EVIDENCE_TAMPERED", f"EVIDENCE_TAMPERED|EXFIL_BURST|{innocent['tenant_id']}:%")
+    assert len(tampered) == 1
+    sev, action_taken, ev = tampered[0]
+    assert sev == "CRITICAL"
+    assert action_taken == "SUPPRESSED_TAMPERED_EVIDENCE"
+    assert ev["verified_unique_count"] == 3
+    assert len(ev["replayed_log_ids"]) == 10
+    assert len(res.created) == 1 and res.created[0].rule_id == "EVIDENCE_TAMPERED"
+
+    # Also verify a forged signature row (invalid 64-byte app_sig) suppresses revocation.
+    framed = make_tenant(threshold=5)
+    since_framed = _max_log_id()
+    _insert_signed(framed, "READ", 5)
+    with _connect(SUPERUSER) as su:
+        h_seq, h_hash = su.execute(
+            "SELECT last_seq, last_hash FROM chain_head WHERE chain_id = %s",
+            (framed["tenant_id"],),
+        ).fetchone()
+        f_seq = int(h_seq) + 1
+        f_ts = datetime.now(timezone.utc)
+        fake_sig = b"\xaa" * 64
+        f_eid, f_req = uuid.uuid4(), uuid.uuid4()
+        f_hash = compute_entry_hash(
+            chain_id=framed["tenant_id"], chain_seq=f_seq, tenant_id=framed["tenant_id"],
+            actor_id=framed["user_id"], api_key_id=framed["key_id"], action_type="READ",
+            target_resource="forged-secret", ip_host="10.77.0.1", user_agent="forged",
+            request_id=f_req, created_at=f_ts, prev_hash=bytes(h_hash),
+            signer="api", event_id=f_eid, app_sig=fake_sig,
+        )
+        with su.transaction():
+            su.execute("SET LOCAL session_replication_role = replica")
+            su.execute(
+                """
+                INSERT INTO audit_logs (
+                    chain_id, chain_seq, tenant_id, actor_id, api_key_id, action_type,
+                    target_resource, ip_address, user_agent, request_id,
+                    signer, event_id, app_sig, prev_hash, curr_hash, created_at
+                )
+                VALUES (%s, %s, %s, %s, %s, 'READ', 'forged-secret', '10.77.0.1', 'forged',
+                        %s, 'api', %s, %s, %s, %s, %s)
+                """,
+                (
+                    framed["tenant_id"], f_seq, framed["tenant_id"], framed["user_id"],
+                    framed["key_id"], f_req, f_eid, fake_sig, bytes(h_hash), f_hash, f_ts,
+                ),
+            )
+            su.execute(
+                "UPDATE chain_head SET last_seq = %s, last_hash = %s WHERE chain_id = %s",
+                (f_seq, f_hash, framed["tenant_id"]),
+            )
+    _run(since_framed, ["EXFIL_BURST"])
+    assert _key_revoked(framed["key_id"]) is False
+    forged_alerts = _alerts("EVIDENCE_TAMPERED", f"EVIDENCE_TAMPERED|EXFIL_BURST|{framed['tenant_id']}:%")
+    assert len(forged_alerts) == 1 and len(forged_alerts[0][2]["forged_log_ids"]) == 1
+
+    # Meanwhile, 6 genuine READs (> threshold 5) DO trigger EXFIL_BURST and revoke the key.
+    legit_burst = make_tenant(threshold=5)
+    since_legit = _max_log_id()
+    _insert_signed(legit_burst, "READ", 6)
+    _run(since_legit, ["EXFIL_BURST"])
+    assert _key_revoked(legit_burst["key_id"]) is True
+    assert len(_alerts("EXFIL_BURST", f"EXFIL_BURST|{legit_burst['tenant_id']}:%")) == 1
+
+
+@pytest.mark.asyncio
+async def test_p2_ipv6_slash64_rotation_detected_and_entire_slash64_blocked(make_tenant, api_pool):
+    """A2/P2: 30 distinct IPv6 addresses in one /64 trigger BRUTE_FORCE_IP and block the whole /64."""
+    t = make_tenant()
+    seg = random.randint(0x1000, 0x7FFF)
+    attacker_prefix = f"2001:db8:cafe:{seg:x}"
+    other_prefix = f"2001:db8:cafe:{seg + 1:x}"
+    allowed_prefix = f"2001:db8:cafe:{seg + 2:x}"
+
+    since = _max_log_id()
+    # 30 AUTH_FAIL events, each from a DIFFERENT /128 host inside the same /64.
+    for i in range(1, 31):
+        _auth_fail(f"{attacker_prefix}::{i:x}", [f"v6bf{i:04x}"])
+    for i in range(1, 12):
+        _auth_fail(f"{allowed_prefix}::{i:x}", [f"v6al{i:04x}"])
+
+    _run(
+        since,
+        ["BRUTE_FORCE_IP"],
+        allowlist=f"{LOCAL_ALLOWLIST},2001:db8:cafe:{seg + 2:x}::/64",
+    )
+
+    alerts = _alerts("BRUTE_FORCE_IP", f"BRUTE_FORCE_IP|{attacker_prefix}::/64|%")
+    assert len(alerts) == 1 and alerts[0][0] == "HIGH" and alerts[0][1] == "IP_BLOCKED"
+
+    allowed_alerts = _alerts("BRUTE_FORCE_IP", f"BRUTE_FORCE_IP|{allowed_prefix}::/64|%")
+    assert len(allowed_alerts) == 1 and allowed_alerts[0][1] == "ALLOWLISTED"
+
+    # A brand-new 31st address in the blocked /64 gets 403, while a different /64 gets 200.
+    brand_new_in_same_64 = f"{attacker_prefix}::dead:beef"
+    different_64_addr = f"{other_prefix}::1"
+    allowlisted_64_addr = f"{allowed_prefix}::9999"
+
+    assert _ip_blocked(brand_new_in_same_64) is True
+    assert _ip_blocked(different_64_addr) is False
+    assert _ip_blocked(allowlisted_64_addr) is False
+
+    async with _client(brand_new_in_same_64) as client:
+        resp = await client.get("/v1/whoami", headers={"X-API-Key": t["raw_key"]})
+        assert resp.status_code == 403
+    async with _client(different_64_addr) as client:
+        resp = await client.get("/v1/whoami", headers={"X-API-Key": t["raw_key"]})
+        assert resp.status_code == 200
+    async with _client(allowlisted_64_addr) as client:
+        resp = await client.get("/v1/whoami", headers={"X-API-Key": t["raw_key"]})
+        assert resp.status_code == 200
+
+
+def test_p3_late_committing_row_caught_after_300_commits(make_tenant):
+    """A3/P3: An uncommitted INTEGRITY row followed by 300 committed rows is still caught on commit."""
+    delayed_tenant = make_tenant(threshold=5000)
+    noise_tenant = make_tenant(threshold=5000)
+    secret_id = uuid.uuid4()
+
+    with _connect(SUPERUSER) as su:
+        su.execute("DELETE FROM siem_state")
+        su.execute(
+            "INSERT INTO siem_state (rule_id, last_processed_log_id) "
+            "SELECT rule_id, (SELECT coalesce(max(log_id), 0) FROM audit_logs) FROM detection_rules"
+        )
+
+    # Open an uncommitted transaction on `delayed_tenant` that inserts an INTEGRITY_FAILURE row
+    # (getting an early `log_id` and `created_at = clock_timestamp()`).
+    delayed_conn = _connect("vault_app_role")
+    try:
+        ev_id, req_id = uuid.uuid4(), uuid.uuid4()
+        target = f"integrity:{secret_id}"
+        sig = sign_audit_row_fields(
+            signer="api",
+            event_id=ev_id,
+            tenant_id=delayed_tenant["tenant_id"],
+            actor_id=delayed_tenant["user_id"],
+            api_key_id=delayed_tenant["key_id"],
+            action_type="ADMIN",
+            target_resource=target,
+            ip_address="10.77.0.1",
+            user_agent="siem-test",
+            request_id=req_id,
+        )
+        delayed_conn.execute(
+            "SELECT set_config('app.current_tenant_id', %s, true)",
+            (str(delayed_tenant["tenant_id"]),),
+        )
+        delayed_conn.execute(
+            """
+            INSERT INTO audit_logs (
+                tenant_id, actor_id, api_key_id, action_type, target_resource,
+                ip_address, user_agent, request_id, event_id, signer, app_sig
+            )
+            VALUES (%s, %s, %s, 'ADMIN', %s, '10.77.0.1', 'siem-test', %s, %s, 'api', %s)
+            """,
+            (
+                delayed_tenant["tenant_id"],
+                delayed_tenant["user_id"],
+                delayed_tenant["key_id"],
+                target,
+                req_id,
+                ev_id,
+                sig,
+            ),
+        )
+        # Do NOT commit `delayed_conn` yet! Commit 300 rows on `noise_tenant` (exceeding old RESCAN_MARGIN=200).
+        _insert_signed(noise_tenant, "READ", 300)
+
+        # Cycle 1 advances `siem_state.last_processed_log_id` past all 300 noise rows.
+        cycle_1 = run_rules_cycle(
+            rule_ids=["INTEGRITY_FAILURE"],
+            allowlist=LOCAL_ALLOWLIST,
+            dry_run=False,
+            signing_key=load_siem_row_signing_key(),
+        )
+        assert cycle_1.created == []
+
+        # Now commit the delayed transaction (< MAX_TX_SECONDS = 30s).
+        delayed_conn.commit()
+    finally:
+        delayed_conn.close()
+
+    # Cycle 2 uses `siem_state` + time-bounded lookback and MUST catch the late-committed row.
+    cycle_2 = run_rules_cycle(
+        rule_ids=["INTEGRITY_FAILURE"],
+        allowlist=LOCAL_ALLOWLIST,
+        dry_run=False,
+        signing_key=load_siem_row_signing_key(),
+    )
+    assert len(cycle_2.created) == 1 and cycle_2.created[0].rule_id == "INTEGRITY_FAILURE"
+    alerts = _alerts(
+        "INTEGRITY_FAILURE", f"INTEGRITY_FAILURE|{delayed_tenant['tenant_id']}:{target}|%"
+    )
+    assert len(alerts) == 1 and alerts[0][0] == "CRITICAL"
+
+
+def test_p3_vault_app_role_idle_in_transaction_timeout_enforced_at_30s():
+    """A3: PostgreSQL terminates `vault_app_role` transactions left idle past 30 seconds."""
+    conn = _connect("vault_app_role")
+    try:
+        idle_cfg = conn.execute("SHOW idle_in_transaction_session_timeout").fetchone()[0]
+        stmt_cfg = conn.execute("SHOW statement_timeout").fetchone()[0]
+        assert idle_cfg == "30s"
+        assert stmt_cfg == "30s"
+
+        # Leave an explicit transaction open and idle past the 30-second role limit.
+        conn.execute("SELECT 1")
+        assert conn.info.transaction_status == psycopg.pq.TransactionStatus.INTRANS
+        time.sleep(31.0)
+        with pytest.raises((psycopg.OperationalError, psycopg.errors.IdleInTransactionSessionTimeout)):
+            conn.execute("SELECT 1")
+    finally:
+        conn.close()

@@ -8,6 +8,10 @@ CREATE ROLE vault_owner NOLOGIN;
 
 CREATE ROLE vault_app_role   LOGIN PASSWORD 'vault_app_dev_pw'
     NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+-- Bound app transaction duration (MAX_TX_SECONDS = 30s) so time-based SIEM lookback
+-- cannot miss a row whose INSERT timestamp predates a long-delayed COMMIT.
+ALTER ROLE vault_app_role SET idle_in_transaction_session_timeout = '30s';
+ALTER ROLE vault_app_role SET statement_timeout = '30s';
 CREATE ROLE siem_worker_role LOGIN PASSWORD 'siem_worker_dev_pw'
     NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
 CREATE ROLE auditor_ro_role  LOGIN PASSWORD 'auditor_ro_dev_pw'

@@ -401,10 +401,13 @@ async def tenant_transaction(tenant_id: UUID):
 | rule_id | Senaryo | Severity | Aksiyon | Eşleme |
 |---|---|---|---|---|
 | `EXFIL_BURST` | Bir aktör 1 dk içinde > N kayıt okudu | CRITICAL | API anahtarı iptal | MITRE T1213 (Data from Information Repositories) |
-| `BRUTE_FORCE_IP` | Aynı IP'den W sürede ≥ N `AUTH_FAIL` | HIGH | IP bloğu (TTL'li) | MITRE T1110.001 / T1110.004 |
-| `CRED_STUFFING` | Aynı IP'den W sürede ≥ K **farklı** anahtar prefix'i denendi | HIGH | IP bloğu | MITRE T1110.004 |
+| `BRUTE_FORCE_IP` | Aynı `/32` (IPv4) veya `/64` (IPv6) ağdan W sürede ≥ N `AUTH_FAIL` | HIGH | IP / `/64` CIDR bloğu (TTL'li) | MITRE T1110.001 / T1110.004 |
+| `CRED_STUFFING` | Aynı `/32` (IPv4) veya `/64` (IPv6) ağdan W sürede ≥ K **farklı** anahtar prefix'i denendi | HIGH | IP / `/64` CIDR bloğu | MITRE T1110.004 |
+| `BRUTE_FORCE_KEY` | Aynı `key_prefix` hedefine W sürede ≥ N `AUTH_FAIL` | HIGH | Sadece alarm (DoS önlemek için iptal yok) | MITRE T1110.001 |
 | `CROSS_TENANT_PROBE` | Bir aktörden W sürede ≥ N `POLICY_VIOLATION` | HIGH | API anahtarı iptal | OWASP API1:2023 (BOLA) |
-| `CHAIN_INTEGRITY` | Doğrulayıcı ihlal buldu | CRITICAL | Alarm + (opsiyonel) yazımı kilitle bayrağı | MITRE T1070 (Indicator Removal) |
+| `INTEGRITY_FAILURE` | AES-GCM çözme / AAD doğrulaması başarısız (`integrity:%`) | CRITICAL | Alarm | MITRE T1565.001 |
+| `EVIDENCE_TAMPERED` | Aday tespit penceresinde sahte/replay `app_sig` kanıtı | CRITICAL | Otomatik aksiyon bastırılır (`SUPPRESSED_TAMPERED_EVIDENCE`) | MITRE T1565.001 |
+| `CHAIN_INTEGRITY` | Doğrulayıcı (9 kontrol) ihlal buldu | CRITICAL | Alarm + (opsiyonel) yazımı kilitle bayrağı | MITRE T1070 (Indicator Removal) |
 | `DEFAULT_PARTITION_HIT` | Default partition'da satır var | LOW | — | — |
 
 Eşikler `detection_rules` ve `organizations` tablolarından okunur (kiracı bazlı override).
@@ -451,11 +454,13 @@ Akış (renkli terminal çıktısı, her adımda ✅/❌):
 4. **Credential stuffing:** farklı prefix'lerle denemeler → `CRED_STUFFING`
 5. **Cross-tenant probe:** `acme` anahtarıyla `globex` sır ID'leri → hep `404`, ama `CROSS_TENANT_PROBE` alarmı
 6. **Exfiltration:** geçerli anahtarla toplu listeleme → `EXFIL_BURST` → anahtar iptal → sonraki istek `401`
-7. **Rogue DBA — 4 alt senaryo** (doğrudan superuser bağlantısıyla, ayrı bir DSN):
-   - a) Ortadan bir satırı `DELETE` → seq boşluğu tespiti
-   - b) Bir satırın `ip_address`'ini `UPDATE` → hash uyuşmazlığı, tam `log_id` raporu
-   - c) Satır silip **sonraki tüm hash'leri yeniden hesapla** → yalnızca **anchor karşılaştırması** yakalar (projenin en önemli demosu)
-   - d) Son K satırı sil (truncation) → anchor seq karşılaştırması yakalar
+7. **Rogue DBA — 6 alt senaryo** (doğrudan superuser bağlantısıyla, her biri izole kiracıda):
+   - a) Ortadan bir satırı `DELETE` → `SEQ_GAP` tespiti
+   - b) Bir satırın `ip_address`'ini `UPDATE` → `HASH_MISMATCH`, tam `log_id` raporu
+   - c) Satır silip **sonraki tüm hash'leri yeniden hesapla** → yalnızca **`ANCHOR_MISMATCH`** yakalar (projenin en önemli demosu)
+   - d) Son K satırı sil (truncation) → `TRUNCATION` yakalar
+   - e) `session_replication_role = replica` ile doğru hash'li sahte satır → `FORGED_ROW`
+   - f) Gerçek `READ` satırını replica modunda replay et → `EVIDENCE_TAMPERED` (masum anahtar iptal edilmez) + `REPLAYED_ROW`
 8. **DBA düz metin göremez:** superuser ile `SELECT ciphertext FROM vault_secrets` → anlamsız byte'lar; satırlar arası ciphertext takası → API çözmede `InvalidTag`
 9. **Özet tablo:** senaryo → beklenen alarm → bulunan alarm → aksiyon → PASS/FAIL. Herhangi biri FAIL ise çıkış kodu ≠ 0 (CI'da kullanılır).
 

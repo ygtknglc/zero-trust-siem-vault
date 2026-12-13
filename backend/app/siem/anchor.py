@@ -233,7 +233,12 @@ def anchor_once(
                 curr_bytes = bytes(curr_hash_raw)
                 curr_hex = curr_bytes.hex()
 
-                if latest_by_chain.get(cid) == (cseq, curr_hex):
+                prior = latest_by_chain.get(cid)
+                if prior is not None and cseq <= prior[0]:
+                    # Never re-anchor unless the chain has strictly advanced (`cseq > prior_seq`).
+                    # Re-anchoring at `cseq == prior_seq` when `curr_hex != prior_hex` would sign
+                    # a Rogue DBA's recomputed chain; re-anchoring at `cseq < prior_seq` after a
+                    # tail truncation would append a regressive sequence into `anchors.jsonl`.
                     continue
 
                 now_utc = datetime.now(timezone.utc)

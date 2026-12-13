@@ -92,12 +92,14 @@ async def authenticate_principal(
     request_id = get_request_id(request)
 
     async with get_pool().connection() as conn:
-        # 1. Blocked IP check comes first -> 403 even if a valid key were supplied.
+        # 1. Blocked IP/CIDR check comes first -> 403 even if a valid key were supplied.
+        # Uses `<<=` (subnet-or-equal) backed by `blocked_ips_ip_gist` so both IPv4 /32
+        # and IPv6 /64 blocks match every address inside the blocked prefix.
         cur = await conn.execute(
             """
             SELECT 1
             FROM blocked_ips
-            WHERE ip_address = %s
+            WHERE %s::inet <<= ip_address
               AND (blocked_until IS NULL OR blocked_until > now())
             """,
             (ip_address,),

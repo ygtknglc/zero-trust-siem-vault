@@ -19,6 +19,16 @@ VALUES
         'Audit hash-chain, row signature, replay, or external Ed25519 anchor integrity violation.'
     ),
     (
+        'EVIDENCE_TAMPERED',
+        true,
+        'CRITICAL',
+        NULL,
+        1,
+        '{"action": "NONE"}'::jsonb,
+        'T1565.001',
+        'Candidate SIEM detection window contained forged or replayed audit rows; automated response suppressed.'
+    ),
+    (
         'DEFAULT_PARTITION_HIT',
         true,
         'LOW',

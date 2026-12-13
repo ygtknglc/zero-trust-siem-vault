@@ -19,25 +19,25 @@ This document describes the deterministic detection rules implemented in the Zer
 
 ## 2. `BRUTE_FORCE_IP`
 - **Severity:** `HIGH`
-- **Default Threshold:** `10` `AUTH_FAIL` events from the same `ip_address` within `300` seconds.
-- **Detection Logic:** Queries `AUTH_FAIL` rows in the `SYSTEM` chain (`tenant_id IS NULL`, using the partial index `audit_logs_auth_fail_ip`) grouped by `ip_address` within the sliding window.
+- **Default Threshold:** `10` `AUTH_FAIL` events from the same IPv4 `/32` or IPv6 `/64` prefix (`network(set_masklen(ip_address, 64))`) within `60` seconds.
+- **Detection Logic:** Normalizes source IPs to `/32` (IPv4) or `/64` (IPv6) so rotating host addresses inside a single IPv6 `/64` allocation cannot evade detection, using the partial expression index `audit_logs_authfail_subnet_time`.
 - **MITRE ATT&CK / OWASP:**
   - MITRE: `T1110.001` (Brute Force: Password Guessing / API Key Guessing)
   - OWASP API Security: `API2:2023` (Broken Authentication)
-- **Active Response:** `BLOCK_IP` — inserts or extends `blocked_ips` with a `900`-second TTL, unless the IP matches `SIEM_IP_ALLOWLIST` (in which case `action_taken = 'ALLOWLISTED'`).
-- **False Positive Scenarios:** Multiple users/services behind a shared corporate NAT or reverse proxy (or Docker bridge gateway) failing authentication simultaneously.
-- **Auto-Action Risk:** Blocking a shared NAT/gateway IP locks out all legitimate clients behind it. `SIEM_IP_ALLOWLIST` mitigates this for known local/gateway CIDRs.
+- **Active Response:** `BLOCK_IP` — inserts or extends the `/32` or `/64` CIDR in `blocked_ips` (enforced via `client_ip <<= blocked_ips.ip_address` backed by a GiST `inet_ops` index) with a `900`-second TTL, unless the CIDR overlaps `SIEM_IP_ALLOWLIST` (`action_taken = 'ALLOWLISTED'`).
+- **False Positive Scenarios:** Multiple users/services behind a shared corporate NAT, IPv6 `/64` LAN, or reverse proxy failing authentication simultaneously.
+- **Auto-Action Risk:** Blocking a shared NAT/gateway or `/64` locks out all legitimate clients behind it. `SIEM_IP_ALLOWLIST` mitigates this for known local/gateway CIDRs.
 
 ---
 
 ## 3. `CRED_STUFFING`
 - **Severity:** `HIGH`
-- **Default Threshold:** `5` distinct `key_prefix` values (`target_resource`) in `AUTH_FAIL` events from the same `ip_address` within `300` seconds.
-- **Detection Logic:** Uses `CROSS JOIN LATERAL` to count `COUNT(DISTINCT target_resource)` per `ip_address` over the sliding window (PostgreSQL does not support `COUNT(DISTINCT ...) OVER (...)` in window functions).
+- **Default Threshold:** `5` distinct `key_prefix` values (`target_resource`) in `AUTH_FAIL` events from the same IPv4 `/32` or IPv6 `/64` prefix within `60` seconds.
+- **Detection Logic:** Uses `CROSS JOIN LATERAL` to count `COUNT(DISTINCT target_resource)` per normalized `/32` or `/64` subnet over the sliding window (PostgreSQL does not support `COUNT(DISTINCT ...) OVER (...)` in window functions).
 - **MITRE ATT&CK / OWASP:**
   - MITRE: `T1110.004` (Brute Force: Credential Stuffing)
   - OWASP API Security: `API2:2023` (Broken Authentication)
-- **Active Response:** `BLOCK_IP` — inserts or extends `blocked_ips` with a `900`-second TTL (respecting `SIEM_IP_ALLOWLIST`).
+- **Active Response:** `BLOCK_IP` — inserts or extends the `/32` or `/64` CIDR in `blocked_ips` with an `1800`-second TTL (respecting `SIEM_IP_ALLOWLIST`).
 - **False Positive Scenarios:** Automated integration tests or misconfigured multi-tenant clients rotating through invalid keys from one IP.
 - **Auto-Action Risk:** Same as `BRUTE_FORCE_IP` (shared NAT/gateway lockout).
 
@@ -99,3 +99,13 @@ This document describes the deterministic detection rules implemented in the Zer
 - **MITRE ATT&CK / OWASP:**
   - MITRE: `T1070.002` (Indicator Removal: Clear Linux or Mac System Logs) / `T1565` (Data Manipulation)
 - **Active Response:** `ALERT_ONLY` — raises a `CRITICAL` alert in `security_alerts`.
+
+---
+
+## 9. `EVIDENCE_TAMPERED`
+- **Severity:** `CRITICAL`
+- **Default Threshold:** `1` forged or replayed (`app_sig`) row inside a candidate SIEM detection window.
+- **Detection Logic:** Before taking any automated response (`REVOKE_API_KEY` or `BLOCK_IP`), `backend/app/siem/response.py` verifies every candidate row's Ed25519 `app_sig` (`AUDIT_ROW_PUBLIC_KEY` / `SIEM_ROW_PUBLIC_KEY`) and checks `DISTINCT app_sig` uniqueness both within the window and against prior `audit_logs` rows.
+- **MITRE ATT&CK / OWASP:**
+  - MITRE: `T1565.001` (Stored Data Manipulation)
+- **Active Response:** `SUPPRESSED_TAMPERED_EVIDENCE` — suppresses the destructive automated action so a rogue DBA cannot frame an innocent API key or IP via replica-mode replay/forgery, and emits a `CRITICAL` alert.

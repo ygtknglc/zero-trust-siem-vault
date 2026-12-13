@@ -1,4 +1,4 @@
-.PHONY: up down test
+.PHONY: up down test simulate simulate-short
 
 VENV := .venv
 
@@ -19,3 +19,15 @@ $(VENV)/.installed: tests/requirements.txt backend/requirements.txt
 test: $(VENV)/.installed
 	-@docker compose stop siem >/dev/null 2>&1
 	PYTHONPATH=backend $(VENV)/bin/pytest tests -v -o asyncio_default_fixture_loop_scope=function; rc=$$?; docker compose start siem >/dev/null 2>&1 || true; exit $$rc
+
+simulate:
+	@test -f .env || cp .env.example .env
+	docker compose up -d --build --wait
+	docker compose build -q simulator
+	docker compose run --rm simulator python -m simulator.attack_scenarios
+
+simulate-short:
+	@test -f .env || cp .env.example .env
+	docker compose up -d --build --wait
+	docker compose build -q simulator
+	docker compose run --rm simulator python -m simulator.attack_scenarios --short

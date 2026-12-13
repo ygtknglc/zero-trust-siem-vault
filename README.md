@@ -1,16 +1,87 @@
 # zerovault
 
 Zero-Trust data vault with a tamper-evident audit log, API-signed row authenticity, external Ed25519 anchoring, and an active SIEM, built on PostgreSQL 16 and FastAPI.
-See [PROJECT_SPEC.md](PROJECT_SPEC.md) for the full design. **Current status: phase F5 (hardened 8-point verifier & external Ed25519 anchoring).**
+See [PROJECT_SPEC.md](PROJECT_SPEC.md) for the full design. **Current status: phase F7 (hardened SIEM engine + end-to-end attack & Rogue-DBA simulator).**
 
 ## Setup
 
 Requirements: Docker (with Compose), Python 3.11+, make.
 
 ```bash
-make up     # copies .env.example to .env if missing, starts PostgreSQL 16, FastAPI, and SIEM runner
-make test   # creates .venv, installs deps, runs all F1–F5 test suites
-make down   # stops services AND deletes DB + anchor volumes (clean slate on next `make up`)
+make up             # copies .env.example to .env if missing, starts PostgreSQL 16, FastAPI, and SIEM runner
+make test           # creates .venv, installs deps, runs all F1–F7 test suites
+make simulate       # runs full end-to-end attack & Rogue-DBA simulator (~30s baseline + 8 attack demos)
+make simulate-short # runs CI-length simulator (~5s baseline + 8 attack demos)
+make down           # stops services AND deletes DB + anchor volumes (clean slate on next `make up`)
+```
+
+### Attack & Rogue-DBA Simulator (`make simulate`)
+
+The simulator runs inside an isolated multi-subnet Docker topology (`vault_net` `172.28.10.0/24` for legitimate user traffic, `sim_bf_net` `172.28.20.0/24` for brute-force traffic, and `sim_cs_net` `172.28.21.0/24` for credential-stuffing traffic—none of which are in `SIEM_IP_ALLOWLIST`). Repeated runs allocate fresh unblocked attacker IPs via Linux Netlink and randomize tenant names via `app.cli.bootstrap`, leaving all forensic evidence in PostgreSQL.
+
+```bash
+make simulate         # full mode (~30s normal baseline traffic)
+make simulate-short   # short CI mode (~5s normal baseline traffic)
+```
+
+Sample output (`make simulate`):
+
+```text
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│  ZeroVault — Zero-Trust Vault & Active SIEM Attack Simulator                                               │
+│  Mode: FULL (~30s traffic)   |   User IP: 172.28.10.2   |   Attacker IPs: 172.28.20.2, 172.28.21.2         │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+...
+───────────────────── 7c · Rogue DBA — Delete + Full Hash-Chain Recomputation [KEY DEMO] ─────────────────────
+  Superuser deletes a row, renumbers chain_seq, and recomputes EVERY SHA-256 hash; internal links and Ed25519
+app_sig all stay valid — ONLY external anchor catches it!
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│  ★ WHY HASH CHAINS ALONE ARE NOT ENOUGH — PROVEN LIVE ★                                                    │
+│    • Internal Checks 1–3 (seq, prev_hash, curr_hash): PASSED (recomputed by DBA)                           │
+│    • Checks 8–9 (Ed25519 app_sig & uniqueness):       PASSED (remaining rows genuine)                      │
+│    • Check 4 (External Ed25519 Anchor in anchors.jsonl): CAUGHT ANCHOR_MISMATCH!                           │
+│      Expected anchor hash: 20a81aeda06c573dbadb918b…                                                       │
+│      Found recomputed DB:  b6c072384ced10c1e7605efc…                                                       │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ✅ PASS  Expected: ONLY ANCHOR_MISMATCH (Checks 1-3,8-9 clean)  →  Observed: ANCHOR_MISMATCH
+(EXTERNAL_ANCHOR_HIT) (detected in 1.53s)
+...
+                        ZeroVault Attack Simulation Summary (Forensic Data Preserved)
+╭────┬──────────────────────────────────┬─────────────────────────┬───────────────────────┬────────┬─────────╮
+│ #  │ Scenario                         │ Expected                │ Observed              │ Detect │ Result  │
+├────┼──────────────────────────────────┼─────────────────────────┼───────────────────────┼────────┼─────────┤
+│ 1  │ Bootstrap (acme + globex + 7     │ 9 tenants + 3           │ acme-bba81bd6,        │  0.09s │  PASS   │
+│    │ isolated labs)                   │ non-allowlisted IPs     │ globex-bba81bd6 (+7   │        │         │
+│    │                                  │                         │ labs)                 │        │         │
+│ 2  │ Normal Traffic (17 ops / 30s)    │ 0 alerts (no false      │ 0 alerts              │      — │  PASS   │
+│    │                                  │ positives)              │                       │        │         │
+│ 3  │ Brute-Force IP Flood             │ BRUTE_FORCE_IP +        │ BRUTE_FORCE_IP        │  1.51s │  PASS   │
+│    │                                  │ attacker 403 / user 200 │ (atk=403, usr=200)    │        │         │
+│ 4  │ Credential Stuffing              │ CRED_STUFFING +         │ CRED_STUFFING         │  1.01s │  PASS   │
+│    │                                  │ IP_BLOCKED (403)        │ (atk=403)             │        │         │
+│ 5  │ Cross-Tenant BOLA Probe          │ 5x 404 +                │ CROSS_TENANT_PROBE    │  1.51s │  PASS   │
+│    │                                  │ CROSS_TENANT_PROBE +    │ (probes=404,          │        │         │
+│    │                                  │ key 401                 │ next=401)             │        │         │
+│ 6  │ Mass Exfiltration (14 secrets)   │ EXFIL_BURST +           │ EXFIL_BURST           │  1.51s │  PASS   │
+│    │                                  │ API_KEY_REVOKED (next   │ (next=401)            │        │         │
+│    │                                  │ 401)                    │                       │        │         │
+│ 7a │ Rogue DBA: Middle Row DELETE     │ CHAIN_INTEGRITY         │ SEQ_GAP @ seq=5       │  1.52s │  PASS   │
+│    │                                  │ (SEQ_GAP @ seq=5)       │                       │        │         │
+│ 7b │ Rogue DBA: Column UPDATE         │ HASH_MISMATCH           │ HASH_MISMATCH         │  1.52s │  PASS   │
+│    │                                  │ (log_id=2265)           │ (log_id=2265)         │        │         │
+│ 7c │ Rogue DBA: Delete + Recompute    │ ONLY ANCHOR_MISMATCH    │ ANCHOR_MISMATCH       │  1.53s │  PASS   │
+│    │ Chain                            │ (Checks 1-3,8-9 clean)  │                       │        │         │
+│ 7d │ Rogue DBA: Tail Truncation       │ CHAIN_INTEGRITY         │ TRUNCATION            │  1.53s │  PASS   │
+│    │                                  │ (TRUNCATION)            │                       │        │         │
+│ 7e │ Rogue DBA: Replica Forged Row    │ CHAIN_INTEGRITY         │ FORGED_ROW            │ 30.74s │  PASS   │
+│    │                                  │ (FORGED_ROW)            │                       │        │         │
+│ 7f │ Rogue DBA: Replay Framing        │ EVIDENCE_TAMPERED +     │ EVIDENCE_TAMPERED+RE… │  1.51s │  PASS   │
+│    │ Defense                          │ REPLAYED_ROW + key 200  │ (key=200)             │        │         │
+│ 8  │ DBA Blindness & AAD Swap         │ No plaintext + HTTP 500 │ HTTP 500 +            │  1.51s │  PASS   │
+│    │                                  │ + INTEGRITY_FAILURE     │ INTEGRITY_FAILURE     │        │         │
+╰────┴──────────────────────────────────┴─────────────────────────┴───────────────────────┴────────┴─────────╯
+
+ALL 13/13 SCENARIOS PASSED. Audit chains, anchors, and alerts left intact in PostgreSQL for inspection.
 ```
 
 Init scripts in `database/init/` run once, on the first start of an empty data volume.
@@ -76,8 +147,12 @@ An unkeyed in-database SHA-256 hash chain stops unprivileged roles (`vault_app_r
 - **F3 — Envelope Encryption & Vault CRUD:** AES-256-GCM DEK/KEK envelope encryption with domain-separated binary AADs, `vault_kms_role` batch KEK rotation (`rotate_kek.py`), encrypted `/v1/secrets` CRUD (`tests/test_crypto.py`).
 - **F4 — Per-Tenant SHA-256 Audit Hash Chain:** `04_hash_chain_triggers.sql` with `chain_head` `FOR UPDATE` locking, 13-field length-prefixed canonical serialization (`chain_hash.py`), column-level `audit_logs` `INSERT`, `LISTEN/NOTIFY`, `X-Request-ID`, atomic in-tx `READ`/`WRITE`/`DELETE` audits, independent committed `AUTH_FAIL` / `POLICY_VIOLATION` / `ADMIN` logs (`tests/test_hash_chain.py`, `tests/test_hash_chain_concurrency.py`).
 - **F5 — External Ed25519 Anchoring & 9-Point Verifier:** `06_seed_detection_rules.sql`, API/SIEM Ed25519 per-row `app_sig` authenticity (`AUDIT_ROW_SIGNING_KEY`, `SIEM_ROW_SIGNING_KEY`) with `event_id` uniqueness, hash-chained Ed25519 `anchor.py` (`ANCHOR_SIGNING_KEY`), 9-check incremental + periodic full `verifier.py` (including Check 9 `REPLAYED_ROW` duplicate `app_sig` detection) with anchor-file truncation/missing tripwires and alert deduplication (`tests/test_anchoring.py`).
-- **F6 — SIEM Detection Engine & Active Response:** Deterministic SQL detection rules (`backend/app/siem/queries.py`), atomic alert deduplication and active response (`backend/app/siem/response.py`: `REVOKE_API_KEY`, `BLOCK_IP` with `SIEM_IP_ALLOWLIST` and `DRY_RUN`, `log_siem_action`), `LISTEN audit_events` + periodic rule engine (`backend/app/siem/worker.py`, `rules.py`), `siem_state` persistence, `docs/detection_rules.md`, and `tests/test_siem_detections.py`.
+- **F6 — SIEM Detection Engine & Active Response:** Deterministic SQL detection rules (`backend/app/siem/queries.py` with IPv4 `/32` and IPv6 `/64` `network(set_masklen(ip_address, 64))` aggregation), pre-action Ed25519 `app_sig` + `DISTINCT app_sig` evidence verification (`EVIDENCE_TAMPERED` / `SUPPRESSED_TAMPERED_EVIDENCE` framing defense), atomic alert deduplication and active response (`backend/app/siem/response.py`: `REVOKE_API_KEY`, `BLOCK_IP` with `client_ip <<= blocked_ips.ip_address` GiST `inet_ops`, CIDR `SIEM_IP_ALLOWLIST`, and `DRY_RUN`), bounded transaction lifetime (`MAX_TX_SECONDS = 30s` via `idle_in_transaction_session_timeout` + `statement_timeout` on `vault_app_role`) paired with time-based lookback in `rules.py`, `LISTEN audit_events` + periodic loop (`worker.py`), `docs/detection_rules.md`, and `tests/test_siem_detections.py`.
+- **F7 — End-to-End Attack & Rogue-DBA Simulator:** Multi-subnet Docker topology (`vault_net`, `sim_bf_net`, `sim_cs_net` with non-allowlisted user vs. attacker IPs), randomized tenant/key provisioning (`backend/app/cli/bootstrap.py`), and `simulator/attack_scenarios.py` executing all 8 normal, external-attacker, BOLA, exfiltration, and Rogue-DBA scenarios with live latency polling and Rich summary table (`make simulate` / `make simulate-short`).
 
-### Known Limitations (SIEM & Anchoring)
+### SIEM Hardening Guarantees & Operational Notes
+- **Pre-Action Evidence Verification (`EVIDENCE_TAMPERED`):** Before `REVOKE_API_KEY` or `BLOCK_IP` executes, SIEM verifies every candidate row's Ed25519 `app_sig` and rejects duplicate `app_sig` values across `audit_logs`. If a Rogue DBA replays or forges rows in `session_replication_role = replica` mode to frame an innocent key/IP, SIEM suppresses the destructive action and emits a `CRITICAL` `EVIDENCE_TAMPERED` alert (`action_taken = 'SUPPRESSED_TAMPERED_EVIDENCE'`).
+- **Time-Bounded Late-Commit Lookback (`MAX_TX_SECONDS`):** `audit_logs.created_at` defaults to `clock_timestamp()` at `INSERT` time, whereas `log_id` rows become visible only at `COMMIT` time. Because `vault_app_role` enforces `idle_in_transaction_session_timeout = '30s'` and `statement_timeout = '30s'` (`MAX_TX_SECONDS = 30`), stepping `since` back on every cycle to `(min(log_id) WHERE created_at >= now() - (max_window + MAX_TX_SECONDS + safety_margin)) - 1` guarantees late-committing rows are never skipped regardless of how many newer rows committed ahead of them.
+- **IPv6 `/64` Rotation Defense:** `BRUTE_FORCE_IP` and `CRED_STUFFING` aggregate `AUTH_FAIL` events by `/32` for IPv4 and `/64` (`network(set_masklen(ip_address, 64))`) for IPv6, blocking the entire `/64` via `client_ip <<= blocked_ips.ip_address`. Full 30-address `/64` rotation is verified in `tests/test_siem_detections.py::test_p2_ipv6_slash64_rotation_detected_and_entire_slash64_blocked` (while the Compose simulator uses distinct IPv4 `/24` networks so back-to-back `make simulate` runs can allocate fresh `/32` attacker IPs without locking out a shared `/64`).
 - **Pre-anchor tail window (`ANCHOR_INTERVAL_SECONDS`):** Rows inserted after the latest anchor are not yet protected by an external anchor until the next anchor cycle runs. A rogue DBA could delete the unanchored tail within this window; `ANCHOR_INTERVAL_SECONDS` bounds the maximum undetected tail window.
 - **Docker Gateway IP & `SIEM_IP_ALLOWLIST`:** In Docker bridge networking, requests from the host machine appear to originate from the Docker bridge gateway IP. If `BLOCK_IP` blocked that gateway IP, all host traffic would be locked out. `SIEM_IP_ALLOWLIST` (default `127.0.0.1/32,::1/128`) prevents blocking allowlisted CIDRs while still recording the `security_alerts` row (`action_taken = 'ALLOWLISTED'`).

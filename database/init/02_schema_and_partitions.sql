@@ -194,7 +194,17 @@ CREATE INDEX audit_logs_chain_seq
     ON audit_logs (chain_id, chain_seq);
 CREATE INDEX audit_logs_authfail_ip_time
     ON audit_logs (ip_address, created_at) WHERE action_type = 'AUTH_FAIL';
+CREATE INDEX audit_logs_authfail_subnet_time
+    ON audit_logs (
+        (CASE WHEN pg_catalog.family(ip_address) = 6
+              THEN pg_catalog.network(pg_catalog.set_masklen(ip_address, 64))
+              ELSE pg_catalog.network(pg_catalog.set_masklen(ip_address, 32))
+         END),
+        created_at
+    ) WHERE action_type = 'AUTH_FAIL';
 CREATE INDEX audit_logs_app_sig
     ON audit_logs (app_sig) WHERE app_sig IS NOT NULL;
+CREATE INDEX blocked_ips_ip_gist
+    ON blocked_ips USING gist (ip_address inet_ops);
 
 RESET ROLE;

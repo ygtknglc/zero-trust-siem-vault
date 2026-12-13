@@ -1,11 +1,18 @@
 """Deterministic, parameterized SIEM detection queries (no ML; PROJECT_SPEC §8).
 
-Every query only inspects rows with `since < log_id <= upper` ("new" rows) and looks
-back at most one rule window (`window_seconds`) before each of them. Thresholds come
-from `detection_rules` (and `organizations.exfil_threshold_per_min` for EXFIL_BURST).
+Every query inspects candidate rows with `since < log_id <= upper` ("new" rows) and looks
+back at most one rule window (`window_seconds`) before each of them. Thresholds come from
+`detection_rules` (and `organizations.exfil_threshold_per_min` for EXFIL_BURST).
+
+IP-based rules normalize subjects to `/32` for IPv4 and `/64` for IPv6
+(`network(set_masklen(ip_address, 64))`) so rotating addresses inside an IPv6 `/64`
+allocation cannot evade `BRUTE_FORCE_IP` or `CRED_STUFFING`.
+
+Before any automated response is executed, `app.siem.response` cryptographically verifies
+every candidate evidence row's Ed25519 `app_sig` and checks for replay (`DISTINCT app_sig`).
 
 NOTE: PostgreSQL does not support `COUNT(DISTINCT ...) OVER (...)`, so rules that need
-distinct counts (CRED_STUFFING) use a `CROSS JOIN LATERAL` sub-query per new row.
+distinct counts (`CRED_STUFFING`) use a `CROSS JOIN LATERAL` sub-query per new row.
 """
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -46,6 +53,14 @@ def _uuid(value: Any) -> UUID | None:
     return UUID(str(value)) if value is not None else None
 
 
+def _ip_subnet_sql(col: str) -> str:
+    return (
+        f"(CASE WHEN pg_catalog.family({col}) = 6 "
+        f"THEN pg_catalog.network(pg_catalog.set_masklen({col}, 64)) "
+        f"ELSE pg_catalog.network(pg_catalog.set_masklen({col}, 32)) END)"
+    )
+
+
 # ---------------------------------------------------------------- EXFIL_BURST
 EXFIL_BURST_SQL = """
 WITH new_reads AS (
@@ -73,7 +88,7 @@ FROM reads r
 JOIN organizations o USING (tenant_id)
 WHERE r.log_id > %(since)s
   AND r.reads_in_window > o.exfil_threshold_per_min
-ORDER BY r.tenant_id, r.actor_id, r.created_at ASC, r.log_id ASC
+ORDER BY r.tenant_id, r.actor_id, r.reads_in_window DESC, r.created_at DESC, r.log_id DESC
 """
 
 
@@ -101,15 +116,16 @@ def detect_exfil_burst(conn, rule, since, upper) -> list[Detection]:
 
 
 # ------------------------------------------------------------ BRUTE_FORCE_IP
-BRUTE_FORCE_IP_SQL = """
-SELECT DISTINCT ON (n.ip_address)
-       pg_catalog.host(n.ip_address) AS ip_host, n.created_at, n.log_id, c.cnt
+BRUTE_FORCE_IP_SQL = f"""
+SELECT DISTINCT ON ({_ip_subnet_sql("n.ip_address")})
+       pg_catalog.text({_ip_subnet_sql("n.ip_address")}) AS ip_subnet,
+       n.created_at, n.log_id, c.cnt
 FROM audit_logs n
 CROSS JOIN LATERAL (
     SELECT count(*) AS cnt
     FROM audit_logs h
     WHERE h.action_type = 'AUTH_FAIL'
-      AND h.ip_address = n.ip_address
+      AND {_ip_subnet_sql("h.ip_address")} = {_ip_subnet_sql("n.ip_address")}
       AND h.log_id <= %(upper)s
       AND h.created_at BETWEEN n.created_at - (%(win)s::float8 * INTERVAL '1 second')
                            AND n.created_at
@@ -117,7 +133,7 @@ CROSS JOIN LATERAL (
 WHERE n.action_type = 'AUTH_FAIL'
   AND n.log_id > %(since)s AND n.log_id <= %(upper)s
   AND c.cnt >= %(thr)s
-ORDER BY n.ip_address, n.created_at ASC, n.log_id ASC
+ORDER BY {_ip_subnet_sql("n.ip_address")}, c.cnt DESC, n.created_at DESC, n.log_id DESC
 """
 
 
@@ -129,10 +145,10 @@ def detect_brute_force_ip(conn, rule, since, upper) -> list[Detection]:
     return [
         Detection(
             rule_id="BRUTE_FORCE_IP",
-            subject=ip_host,
+            subject=ip_subnet,
             event_time=created_at,
-            target=f"ip:{ip_host}",
-            ip_address=ip_host,
+            target=f"ip:{ip_subnet}",
+            ip_address=ip_subnet,
             evidence={
                 "auth_failures_in_window": int(cnt),
                 "threshold": thr,
@@ -140,20 +156,21 @@ def detect_brute_force_ip(conn, rule, since, upper) -> list[Detection]:
                 "trigger_log_id": int(log_id),
             },
         )
-        for ip_host, created_at, log_id, cnt in rows
+        for ip_subnet, created_at, log_id, cnt in rows
     ]
 
 
 # ------------------------------------------------------------- CRED_STUFFING
-CRED_STUFFING_SQL = """
-SELECT DISTINCT ON (n.ip_address)
-       pg_catalog.host(n.ip_address) AS ip_host, n.created_at, n.log_id, c.distinct_prefixes
+CRED_STUFFING_SQL = f"""
+SELECT DISTINCT ON ({_ip_subnet_sql("n.ip_address")})
+       pg_catalog.text({_ip_subnet_sql("n.ip_address")}) AS ip_subnet,
+       n.created_at, n.log_id, c.distinct_prefixes
 FROM audit_logs n
 CROSS JOIN LATERAL (
     SELECT count(DISTINCT h.target_resource) AS distinct_prefixes
     FROM audit_logs h
     WHERE h.action_type = 'AUTH_FAIL'
-      AND h.ip_address = n.ip_address
+      AND {_ip_subnet_sql("h.ip_address")} = {_ip_subnet_sql("n.ip_address")}
       AND h.target_resource LIKE 'key_prefix:%%'
       AND h.log_id <= %(upper)s
       AND h.created_at BETWEEN n.created_at - (%(win)s::float8 * INTERVAL '1 second')
@@ -163,7 +180,7 @@ WHERE n.action_type = 'AUTH_FAIL'
   AND n.target_resource LIKE 'key_prefix:%%'
   AND n.log_id > %(since)s AND n.log_id <= %(upper)s
   AND c.distinct_prefixes >= %(thr)s
-ORDER BY n.ip_address, n.created_at ASC, n.log_id ASC
+ORDER BY {_ip_subnet_sql("n.ip_address")}, c.distinct_prefixes DESC, n.created_at DESC, n.log_id DESC
 """
 
 
@@ -175,10 +192,10 @@ def detect_cred_stuffing(conn, rule, since, upper) -> list[Detection]:
     return [
         Detection(
             rule_id="CRED_STUFFING",
-            subject=ip_host,
+            subject=ip_subnet,
             event_time=created_at,
-            target=f"ip:{ip_host}",
-            ip_address=ip_host,
+            target=f"ip:{ip_subnet}",
+            ip_address=ip_subnet,
             evidence={
                 "distinct_key_prefixes": int(cnt),
                 "threshold": thr,
@@ -186,7 +203,7 @@ def detect_cred_stuffing(conn, rule, since, upper) -> list[Detection]:
                 "trigger_log_id": int(log_id),
             },
         )
-        for ip_host, created_at, log_id, cnt in rows
+        for ip_subnet, created_at, log_id, cnt in rows
     ]
 
 
@@ -208,7 +225,7 @@ WHERE n.action_type = 'AUTH_FAIL'
   AND n.target_resource LIKE 'key_prefix:%%'
   AND n.log_id > %(since)s AND n.log_id <= %(upper)s
   AND c.cnt >= %(thr)s
-ORDER BY n.target_resource, n.created_at ASC, n.log_id ASC
+ORDER BY n.target_resource, c.cnt DESC, n.created_at DESC, n.log_id DESC
 """
 
 
@@ -253,7 +270,7 @@ WHERE n.action_type = 'POLICY_VIOLATION'
   AND n.tenant_id IS NOT NULL AND n.actor_id IS NOT NULL
   AND n.log_id > %(since)s AND n.log_id <= %(upper)s
   AND c.cnt >= %(thr)s
-ORDER BY n.tenant_id, n.actor_id, n.created_at ASC, n.log_id ASC
+ORDER BY n.tenant_id, n.actor_id, c.cnt DESC, n.created_at DESC, n.log_id DESC
 """
 
 
