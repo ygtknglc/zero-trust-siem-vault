@@ -199,6 +199,10 @@ def _select_source_ip(
     return None
 
 
+def _db_now(conn: psycopg.Connection) -> datetime:
+    return conn.execute("SELECT now() AS ts").fetchone()["ts"]
+
+
 def _http_client(base_url: str, source_ip: str) -> httpx.Client:
     transport = httpx.HTTPTransport(local_address=source_ip)
     return httpx.Client(base_url=base_url, transport=transport, timeout=10.0)
@@ -358,7 +362,7 @@ def run_simulation(*, short_mode: bool = False) -> int:
             f"Normal Baseline Traffic ({duration_s:.0f}s)",
             "Send steady legitimate secret reads/writes from USER_IP and verify zero false-positive alerts.",
         )
-        normal_started_at = datetime.now(timezone.utc)
+        normal_started_at = _db_now(su)
         normal_ops = 0
         with _http_client(api_user_url, user_ip) as user_client:
             acme_hdr = {"X-API-Key": acme.actors["developer"].raw_key}
@@ -419,6 +423,7 @@ def run_simulation(*, short_mode: bool = False) -> int:
             "Brute-Force API Key Attack",
             "Flood invalid keys from ATTACKER_BF_IP -> SIEM blocks attacker IP (403) while USER_IP stays 200.",
         )
+        s3_started = _db_now(su)
         with _http_client(api_bf_url, bf_ip) as bf_client:
             for i in range(12):
                 bf_client.get(
@@ -433,9 +438,11 @@ def run_simulation(*, short_mode: bool = False) -> int:
                 FROM security_alerts
                 WHERE rule_id = 'BRUTE_FORCE_IP'
                   AND ip_address = %s::inet
+                  AND action_taken = 'IP_BLOCKED'
+                  AND created_at >= %s
                 ORDER BY created_at DESC LIMIT 1
                 """,
-                (f"{bf_ip}/32",),
+                (f"{bf_ip}/32", s3_started),
             ).fetchone(),
             timeout=RULE_ALERT_TIMEOUT_SECONDS,
         )
@@ -478,6 +485,7 @@ def run_simulation(*, short_mode: bool = False) -> int:
             "Credential Stuffing (Distinct Prefixes)",
             "Probe 6 distinct API key prefixes from ATTACKER_CS_IP -> CRED_STUFFING alert and IP block.",
         )
+        s4_started = _db_now(su)
         with _http_client(api_cs_url, cs_ip) as cs_client:
             for i in range(6):
                 prefix8 = f"c5{i:02x}{random.randint(0, 0xFFFF):04x}"
@@ -493,9 +501,11 @@ def run_simulation(*, short_mode: bool = False) -> int:
                 FROM security_alerts
                 WHERE rule_id = 'CRED_STUFFING'
                   AND ip_address = %s::inet
+                  AND action_taken = 'IP_BLOCKED'
+                  AND created_at >= %s
                 ORDER BY created_at DESC LIMIT 1
                 """,
-                (f"{cs_ip}/32",),
+                (f"{cs_ip}/32", s4_started),
             ).fetchone(),
             timeout=RULE_ALERT_TIMEOUT_SECONDS,
         )
@@ -528,6 +538,7 @@ def run_simulation(*, short_mode: bool = False) -> int:
             "Cross-Tenant BOLA Probe (acme -> globex)",
             "Request globex secret UUIDs using an acme key -> opaque 404s, CROSS_TENANT_PROBE, key revoked.",
         )
+        s5_started = _db_now(su)
         with _http_client(api_user_url, user_ip) as user_client:
             globex_targets = _seed_secrets(
                 user_client, globex.actors["admin"].raw_key, "bola.target", 5
@@ -548,9 +559,10 @@ def run_simulation(*, short_mode: bool = False) -> int:
                 WHERE rule_id = 'CROSS_TENANT_PROBE'
                   AND tenant_id = %s
                   AND actor_id = %s
+                  AND created_at >= %s
                 ORDER BY created_at DESC LIMIT 1
                 """,
-                (UUID(acme.tenant_id), UUID(acme.actors["probe_dev"].user_id)),
+                (UUID(acme.tenant_id), UUID(acme.actors["probe_dev"].user_id), s5_started),
             ).fetchone(),
             timeout=RULE_ALERT_TIMEOUT_SECONDS,
         )
@@ -588,6 +600,7 @@ def run_simulation(*, short_mode: bool = False) -> int:
             "Compromised-Key Secret Exfiltration",
             "Bulk-dump secrets above globex threshold (10/min) -> EXFIL_BURST revokes API key (next -> 401).",
         )
+        s6_started = _db_now(su)
         with _http_client(api_user_url, user_ip) as user_client:
             _seed_secrets(user_client, globex.actors["admin"].raw_key, "exfil.item", 8)
             exfil_key = globex.actors["exfil_dev"].raw_key
@@ -604,9 +617,10 @@ def run_simulation(*, short_mode: bool = False) -> int:
                 WHERE rule_id = 'EXFIL_BURST'
                   AND tenant_id = %s
                   AND actor_id = %s
+                  AND created_at >= %s
                 ORDER BY created_at DESC LIMIT 1
                 """,
-                (UUID(globex.tenant_id), UUID(globex.actors["exfil_dev"].user_id)),
+                (UUID(globex.tenant_id), UUID(globex.actors["exfil_dev"].user_id), s6_started),
             ).fetchone(),
             timeout=RULE_ALERT_TIMEOUT_SECONDS,
         )
@@ -945,6 +959,10 @@ def run_simulation(*, short_mode: bool = False) -> int:
         tamper_ts = time.monotonic()
 
         # First poll 7f's active-response suppression (`EVIDENCE_TAMPERED` via LISTEN ~1-2s).
+        s7_started = _db_now(su) - (datetime.now(timezone.utc) - datetime.now(timezone.utc))
+        # Capture DB timestamp before Rogue DBA alert polling (tamper already committed above,
+        # and each dba_7* tenant is unique per run, so s7_alert_floor = s6_started covers all).
+        _ = s7_started
         ev_tampered_alert, ev_tampered_lat = _poll_until(
             lambda: su.execute(
                 """
@@ -952,9 +970,10 @@ def run_simulation(*, short_mode: bool = False) -> int:
                 FROM security_alerts
                 WHERE rule_id = 'EVIDENCE_TAMPERED'
                   AND tenant_id = %s
+                  AND created_at >= %s
                 ORDER BY created_at DESC LIMIT 1
                 """,
-                (t7f_id,),
+                (t7f_id, s6_started),
             ).fetchone(),
             timeout=RULE_ALERT_TIMEOUT_SECONDS,
         )
@@ -967,9 +986,10 @@ def run_simulation(*, short_mode: bool = False) -> int:
                 WHERE rule_id = 'CHAIN_INTEGRITY'
                   AND tenant_id = %s
                   AND evidence->>'violation_type' = %s
+                  AND created_at >= %s
                 ORDER BY created_at DESC LIMIT 1
                 """,
-                (tid, vtype),
+                (tid, vtype, s6_started),
             ).fetchone()
 
         # Poll all 6 chain verifier detections (evaluated together on SIEM's next verify tick).
@@ -1162,6 +1182,7 @@ def run_simulation(*, short_mode: bool = False) -> int:
             "DBA Ciphertext Blindness & AAD Swap Detection",
             "Superuser inspects raw vault_secrets bytes (no plaintext) and swaps ciphertext across rows -> API 500 + INTEGRITY_FAILURE.",
         )
+        s8_started = _db_now(su)
         dba8 = world["dba_8"]
         canary = f"ZERO_TRUST_CANARY_{uuid4().hex}"
         with _http_client(api_user_url, user_ip) as user_client:
@@ -1226,9 +1247,10 @@ def run_simulation(*, short_mode: bool = False) -> int:
                 WHERE rule_id = 'INTEGRITY_FAILURE'
                   AND tenant_id = %s
                   AND evidence->>'target_resource' = %s
+                  AND created_at >= %s
                 ORDER BY created_at DESC LIMIT 1
                 """,
-                (UUID(dba8.tenant_id), f"integrity:{sid_beta}"),
+                (UUID(dba8.tenant_id), f"integrity:{sid_beta}", s8_started),
             ).fetchone(),
             timeout=RULE_ALERT_TIMEOUT_SECONDS,
         )

@@ -41,7 +41,10 @@ jobs:
           PYTHONPATH=backend pytest tests -v -o asyncio_default_fixture_loop_scope=function
           docker compose start siem
 
-      - name: Run end-to-end attack simulator (short CI mode)
+      - name: Run end-to-end attack simulator (short CI mode - pass 1)
+        run: make simulate-short
+
+      - name: Re-run simulator without make down (repeatability regression)
         run: make simulate-short
 
       - name: Collect Docker Compose logs on failure
