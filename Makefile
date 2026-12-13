@@ -14,5 +14,8 @@ $(VENV)/.installed: tests/requirements.txt backend/requirements.txt
 	$(VENV)/bin/pip install -q -r tests/requirements.txt
 	@touch $@
 
+# The siem container is stopped while pytest runs so its live rule engine cannot race the
+# in-process detection tests (which assert exact alerts/actions); it is restarted afterwards.
 test: $(VENV)/.installed
-	PYTHONPATH=backend $(VENV)/bin/pytest tests -v -o asyncio_default_fixture_loop_scope=function
+	-@docker compose stop siem >/dev/null 2>&1
+	PYTHONPATH=backend $(VENV)/bin/pytest tests -v -o asyncio_default_fixture_loop_scope=function; rc=$$?; docker compose start siem >/dev/null 2>&1 || true; exit $$rc

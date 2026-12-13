@@ -1,20 +1,17 @@
-"""8-point audit hash-chain, row-authenticity, and external Ed25519 anchor verifier.
+"""9-point audit hash-chain, row-authenticity, replay, and external Ed25519 anchor verifier.
 
 Connects as `siem_worker_role` and verifies:
   1. `chain_seq` continuity (starts at 1, no gaps or duplicates) -> deletion/insertion
   2. `prev_hash == previous curr_hash` (or genesis)              -> chain break
-  3. Recomputed `curr_hash` (using verbatim PG `host(ip)`)       -> column tampering
+  3. Recomputed `curr_hash` (15 fields incl. `signer/event_id`)  -> column tampering
   4. External signed anchor `(seq, hash)` == DB row `curr_hash`  -> full chain recomputation
   5. DB max `chain_seq` >= latest external anchor `chain_seq`    -> tail truncation
   6. Ed25519 anchor signatures, `prev_anchor_hash` file chain,   -> anchor file tampering,
      DB `chain_anchors` truncation tripwire, & missing-file age     tail cut, or deletion
   7. `trg_audit_logs_hash_chain` active (`pg_trigger.tgenabled`) -> trigger disabled/dropped
-  8. Per-row API Ed25519 `app_sig` (`AUDIT_ROW_PUBLIC_KEY`)      -> forged rows appended via
+  8. Per-row Ed25519 `app_sig` (`api` or `siem` public key)      -> forged rows appended via
                                                                     `session_replication_role = replica`
-
-Incremental mode (default) starts from the latest VERIFIED external anchor per
-chain rather than any in-DB checkpoint; periodic `--full` scans verify every row
-from genesis (`seq = 1`) so pre-anchor single-column edits cannot hide either.
+  9. Global `app_sig` uniqueness (deterministic Ed25519 check)   -> replayed genuine rows
 """
 import argparse
 from collections.abc import Sequence
@@ -41,6 +38,7 @@ from app.siem.chain_hash import (
     compute_entry_hash,
     compute_genesis_hash,
     load_row_public_key,
+    load_siem_row_public_key,
     verify_audit_row_signature,
 )
 
@@ -124,7 +122,6 @@ def verify_anchor_file(
             expected_prev_hash = hash_anchor_line(raw_line)
             continue
 
-        # Check 6a: Verify Ed25519 signature over canonical JSON payload.
         payload_bytes = canonical_anchor_payload_bytes(
             chain_id=parsed_cid,
             chain_seq=cseq,
@@ -152,7 +149,6 @@ def verify_anchor_file(
             )
             chain_broken = True
 
-        # Check 6b: Verify anchor-to-anchor hash chain (`prev_anchor_hash`).
         link_valid = prev_anchor_hash == expected_prev_hash
         if not link_valid:
             violations.append(
@@ -173,7 +169,6 @@ def verify_anchor_file(
             )
             chain_broken = True
 
-        # Per-chain monotonic sequence check inside the anchor file.
         prior_list = verified_by_chain.get(parsed_cid, [])
         monotonic_ok = not prior_list or cseq >= prior_list[-1].chain_seq
         if not monotonic_ok:
@@ -218,17 +213,9 @@ def _check_anchor_file_tripwires(
     verified_anchors: dict[UUID, list[AnchorRecord]],
     anchor_interval_seconds: float,
 ) -> list[ChainViolation]:
-    """Check 6c/6d tripwires for tail-truncated or deleted `anchors.jsonl`.
-
-    `chain_anchors` in PostgreSQL is NEVER trusted to validate DB rows; it is used
-    strictly as a one-way tripwire when `chain_anchors` records a newer sequence
-    number than `anchors.jsonl` contains (`ANCHOR_FILE_TRUNCATED`). In addition, if
-    `anchors.jsonl` is missing or empty while `audit_logs` has rows older than
-    `ANCHOR_INTERVAL_SECONDS`, `ANCHOR_FILE_MISSING` is raised.
-    """
+    """Check 6c/6d tripwires for tail-truncated or deleted `anchors.jsonl`."""
     violations: list[ChainViolation] = []
 
-    # Tripwire 6c: DB `chain_anchors` mirror ahead of external `anchors.jsonl`.
     mirror_heads = conn.execute(
         "SELECT chain_id, max(chain_seq) FROM chain_anchors GROUP BY chain_id"
     ).fetchall()
@@ -255,7 +242,6 @@ def _check_anchor_file_tripwires(
                 )
             )
 
-    # Tripwire 6d: Anchor file missing or empty when aged audit rows exist.
     file_missing_or_empty = (not anchor_file.exists()) or not any(
         ln.strip() for ln in anchor_file.read_text(encoding="utf-8").splitlines()
     )
@@ -363,14 +349,15 @@ def _verify_single_chain(
     *,
     chain_id: UUID,
     anchors: list[AnchorRecord],
-    row_public_key: Ed25519PublicKey,
+    api_row_public_key: Ed25519PublicKey,
+    siem_row_public_key: Ed25519PublicKey,
     full: bool,
-) -> list[ChainViolation]:
-    """Run Checks 1, 2, 3, 4, 5, and 8 against `audit_logs` for one `chain_id`."""
+) -> tuple[list[ChainViolation], list[tuple[UUID, int, int, bytes]]]:
+    """Run Checks 1, 2, 3, 4, 5, and 8 for one `chain_id`, returning `(violations, window_sigs)`."""
     violations: list[ChainViolation] = []
+    window_sigs: list[tuple[UUID, int, int, bytes]] = []
     latest_anchor = anchors[-1] if anchors else None
 
-    # Incremental mode starts at the latest VERIFIED external anchor; `--full` starts at seq = 1.
     start_seq = 1 if (full or latest_anchor is None) else latest_anchor.chain_seq
 
     rows = conn.execute(
@@ -389,6 +376,8 @@ def _verify_single_chain(
                created_at,
                prev_hash,
                curr_hash,
+               signer,
+               event_id,
                app_sig
         FROM audit_logs
         WHERE chain_id = %s
@@ -448,13 +437,19 @@ def _verify_single_chain(
             created_at,
             prev_hash_raw,
             curr_hash_raw,
+            signer,
+            event_id,
             app_sig_raw,
         ) = row
         seq_int = int(c_seq)
+        log_id_int = int(log_id)
         prev_bytes = bytes(prev_hash_raw)
         curr_bytes = bytes(curr_hash_raw)
         app_sig_bytes = bytes(app_sig_raw) if app_sig_raw is not None else None
         rows_by_seq.setdefault(seq_int, row)
+
+        if app_sig_bytes is not None:
+            window_sigs.append((chain_id, log_id_int, seq_int, app_sig_bytes))
 
         # Check 1: `chain_seq` continuity without gaps or duplicates.
         if seq_int != expected_seq:
@@ -464,7 +459,7 @@ def _verify_single_chain(
                         check_number=1,
                         violation_type="SEQ_GAP",
                         chain_id=chain_id,
-                        log_id=int(log_id),
+                        log_id=log_id_int,
                         chain_seq=expected_seq,
                         expected_hash=None,
                         found_hash=None,
@@ -486,7 +481,7 @@ def _verify_single_chain(
                         check_number=2,
                         violation_type="PREV_HASH_MISMATCH",
                         chain_id=chain_id,
-                        log_id=int(log_id),
+                        log_id=log_id_int,
                         chain_seq=1,
                         expected_hash=genesis.hex(),
                         found_hash=prev_bytes.hex(),
@@ -501,7 +496,7 @@ def _verify_single_chain(
                         check_number=2,
                         violation_type="PREV_HASH_MISMATCH",
                         chain_id=chain_id,
-                        log_id=int(log_id),
+                        log_id=log_id_int,
                         chain_seq=seq_int,
                         expected_hash=prev_row_curr_hash.hex(),
                         found_hash=prev_bytes.hex(),
@@ -510,7 +505,7 @@ def _verify_single_chain(
                     )
                 )
 
-        # Check 3: Recompute `curr_hash` (13 fields including `app_sig` and verbatim `host(ip)`).
+        # Check 3: Recompute `curr_hash` (15 fields including `signer`, `event_id`, `app_sig`).
         recomputed = compute_entry_hash(
             chain_id=c_id,
             chain_seq=seq_int,
@@ -524,6 +519,8 @@ def _verify_single_chain(
             request_id=request_id,
             created_at=created_at,
             prev_hash=prev_bytes,
+            signer=signer,
+            event_id=event_id,
             app_sig=app_sig_bytes,
         )
         if curr_bytes != recomputed:
@@ -532,7 +529,7 @@ def _verify_single_chain(
                     check_number=3,
                     violation_type="HASH_MISMATCH",
                     chain_id=chain_id,
-                    log_id=int(log_id),
+                    log_id=log_id_int,
                     chain_seq=seq_int,
                     expected_hash=recomputed.hex(),
                     found_hash=curr_bytes.hex(),
@@ -541,10 +538,13 @@ def _verify_single_chain(
                 )
             )
 
-        # Check 8: Verify Ed25519 row authenticity signature (`app_sig` under `AUDIT_ROW_PUBLIC_KEY`).
+        # Check 8: Verify Ed25519 row authenticity signature (`api` or `siem` public key).
         sig_ok = verify_audit_row_signature(
             app_sig=app_sig_bytes,
-            public_key=row_public_key,
+            signer=signer,
+            event_id=event_id,
+            api_public_key=api_row_public_key,
+            siem_public_key=siem_row_public_key,
             tenant_id=tenant_id,
             actor_id=actor_id,
             api_key_id=api_key_id,
@@ -560,13 +560,13 @@ def _verify_single_chain(
                     check_number=8,
                     violation_type="FORGED_ROW",
                     chain_id=chain_id,
-                    log_id=int(log_id),
+                    log_id=log_id_int,
                     chain_seq=seq_int,
                     expected_hash=None,
                     found_hash=app_sig_bytes.hex() if app_sig_bytes is not None else None,
                     dedup_key=f"{chain_id}|FORGED_ROW|{seq_int}",
                     detail=(
-                        f"Missing or invalid API Ed25519 row signature at "
+                        f"Missing or invalid Ed25519 row signature (signer={signer!r}) at "
                         f"log_id={log_id} (chain_seq={seq_int})"
                     ),
                 )
@@ -599,6 +599,111 @@ def _verify_single_chain(
                     detail=(
                         f"DB hash at chain_seq={anchor.chain_seq} diverges from signed external "
                         f"anchor (chain recomputation attack)"
+                    ),
+                )
+            )
+
+    return violations, window_sigs
+
+
+def _check_replayed_row_signatures(
+    conn: psycopg.Connection,
+    *,
+    full: bool,
+    window_sigs: Sequence[tuple[UUID, int, int, bytes]],
+) -> list[ChainViolation]:
+    """Check 9: Detect duplicate deterministic Ed25519 `app_sig` values (`REPLAYED_ROW`).
+
+    - In `--full` mode: scans all non-null `app_sig` values across `audit_logs`.
+    - In incremental mode: queries `audit_logs` via `audit_logs_app_sig` index for
+      every `app_sig` observed in the scanned window, catching both intra-window
+      duplicates and replays of arbitrarily old pre-anchor rows.
+    """
+    violations: list[ChainViolation] = []
+
+    if full:
+        dup_rows = conn.execute(
+            """
+            SELECT chain_id, log_id, chain_seq, pg_catalog.encode(app_sig, 'hex')
+            FROM (
+                SELECT chain_id,
+                       log_id,
+                       chain_seq,
+                       app_sig,
+                       count(*) OVER (PARTITION BY app_sig) AS sig_count,
+                       row_number() OVER (
+                           PARTITION BY app_sig
+                           ORDER BY created_at ASC, log_id ASC
+                       ) AS occurrence_num
+                FROM audit_logs
+                WHERE app_sig IS NOT NULL
+            ) AS ranked
+            WHERE sig_count > 1
+              AND occurrence_num > 1
+            ORDER BY chain_id ASC, chain_seq ASC, log_id ASC
+            """
+        ).fetchall()
+        for cid_raw, log_id_raw, cseq_raw, sig_hex in dup_rows:
+            cid = UUID(str(cid_raw))
+            cseq = int(cseq_raw)
+            lid = int(log_id_raw)
+            violations.append(
+                ChainViolation(
+                    check_number=9,
+                    violation_type="REPLAYED_ROW",
+                    chain_id=cid,
+                    log_id=lid,
+                    chain_seq=cseq,
+                    expected_hash=None,
+                    found_hash=sig_hex,
+                    dedup_key=f"{cid}|REPLAYED_ROW|{cseq}",
+                    detail=(
+                        f"Duplicate deterministic Ed25519 app_sig replayed at "
+                        f"log_id={lid} (chain_seq={cseq})"
+                    ),
+                )
+            )
+        return violations
+
+    if not window_sigs:
+        return violations
+
+    unique_sigs = list({sig for _, _, _, sig in window_sigs})
+    window_log_ids = {lid for _, lid, _, _ in window_sigs}
+
+    matched = conn.execute(
+        """
+        SELECT chain_id, log_id, chain_seq, app_sig
+        FROM audit_logs
+        WHERE app_sig = ANY(%s)
+        ORDER BY created_at ASC, log_id ASC
+        """,
+        (unique_sigs,),
+    ).fetchall()
+
+    seen_first: set[bytes] = set()
+    for cid_raw, log_id_raw, cseq_raw, sig_raw in matched:
+        sig_bytes = bytes(sig_raw)
+        lid = int(log_id_raw)
+        if sig_bytes not in seen_first:
+            seen_first.add(sig_bytes)
+            continue
+        if lid in window_log_ids:
+            cid = UUID(str(cid_raw))
+            cseq = int(cseq_raw)
+            violations.append(
+                ChainViolation(
+                    check_number=9,
+                    violation_type="REPLAYED_ROW",
+                    chain_id=cid,
+                    log_id=lid,
+                    chain_seq=cseq,
+                    expected_hash=None,
+                    found_hash=sig_bytes.hex(),
+                    dedup_key=f"{cid}|REPLAYED_ROW|{cseq}",
+                    detail=(
+                        f"Duplicate deterministic Ed25519 app_sig replayed at "
+                        f"log_id={lid} (chain_seq={cseq})"
                     ),
                 )
             )
@@ -655,15 +760,19 @@ def verify_all_chains(
     anchor_file: Path | str | None = None,
     public_key: Ed25519PublicKey | None = None,
     row_public_key: Ed25519PublicKey | None = None,
+    siem_row_public_key: Ed25519PublicKey | None = None,
     anchor_interval_seconds: float | None = None,
     conninfo: str | None = None,
     emit_alerts: bool = True,
 ) -> VerificationReport:
-    """Run all 8 integrity & authenticity checks across `anchors.jsonl` and `audit_logs`."""
+    """Run all 9 integrity, authenticity, and anti-replay checks."""
     settings = get_settings()
     target_path = Path(anchor_file) if anchor_file is not None else Path(settings.anchor_file_path)
     pub_key = public_key if public_key is not None else load_public_key()
-    row_pub_key = row_public_key if row_public_key is not None else load_row_public_key()
+    api_row_pub = row_public_key if row_public_key is not None else load_row_public_key()
+    siem_row_pub = (
+        siem_row_public_key if siem_row_public_key is not None else load_siem_row_public_key()
+    )
     effective_anchor_interval = (
         float(anchor_interval_seconds)
         if anchor_interval_seconds is not None
@@ -672,6 +781,7 @@ def verify_all_chains(
     dsn = conninfo if conninfo is not None else settings.siem_conninfo
 
     all_violations: list[ChainViolation] = []
+    scanned_window_sigs: list[tuple[UUID, int, int, bytes]] = []
 
     # Check 6a/6b: Verify external anchor file first; never trust unverified checkpoints.
     verified_anchors, file_violations = verify_anchor_file(target_path, pub_key)
@@ -699,19 +809,30 @@ def verify_all_chains(
         all_chain_ids = sorted(db_chains | set(verified_anchors.keys()), key=str)
 
         for cid in all_chain_ids:
-            chain_violations = _verify_single_chain(
+            chain_violations, chain_sigs = _verify_single_chain(
                 conn,
                 chain_id=cid,
                 anchors=verified_anchors.get(cid, []),
-                row_public_key=row_pub_key,
+                api_row_public_key=api_row_pub,
+                siem_row_public_key=siem_row_pub,
                 full=effective_full,
             )
             all_violations.extend(chain_violations)
+            scanned_window_sigs.extend(chain_sigs)
+
+        # Check 9: Detect replayed deterministic Ed25519 `app_sig` rows (`REPLAYED_ROW`).
+        all_violations.extend(
+            _check_replayed_row_signatures(
+                conn,
+                full=effective_full,
+                window_sigs=scanned_window_sigs,
+            )
+        )
 
         alerts_inserted = _persist_violations(conn, all_violations) if emit_alerts else 0
 
     failed_checks = {v.check_number for v in all_violations}
-    checks_passed = {num: (num not in failed_checks) for num in range(1, 9)}
+    checks_passed = {num: (num not in failed_checks) for num in range(1, 10)}
 
     return VerificationReport(
         violations=tuple(all_violations),
@@ -722,7 +843,7 @@ def verify_all_chains(
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Verify audit hash chains, API row signatures, and external Ed25519 anchors.",
+        description="Verify audit hash chains, row signatures, replays, and external Ed25519 anchors.",
     )
     parser.add_argument(
         "--full",

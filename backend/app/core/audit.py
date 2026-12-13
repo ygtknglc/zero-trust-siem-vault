@@ -1,8 +1,8 @@
 """Application-layer audit log writers with Ed25519 per-row authenticity signatures.
 
-Every row written by the API carries `app_sig` signed under `AUDIT_ROW_SIGNING_KEY`
-(which exists exclusively in the `api` container, never in `db` or `siem`), preventing
-a Rogue DBA from appending forged rows via `SET session_replication_role = replica`.
+Every row written by the API receives a unique `event_id` (`uuid4()`) and `signer = 'api'`,
+signed under `AUDIT_ROW_SIGNING_KEY` (present exclusively in `api`), preventing both
+`session_replication_role = replica` row forgery (Check 8) and row replay (Check 9).
 """
 from typing import Literal
 from uuid import UUID, uuid4
@@ -42,8 +42,11 @@ async def write_audit_in_tx(
     user_agent: str | None,
     request_id: UUID,
 ) -> None:
-    """Sign and insert an audit row using only the columns permitted to `vault_app_role`."""
+    """Sign and insert an audit row with a fresh `event_id` (`signer = 'api'`)."""
+    event_id = uuid4()
     app_sig = sign_audit_row_fields(
+        signer="api",
+        event_id=event_id,
         tenant_id=tenant_id,
         actor_id=actor_id,
         api_key_id=api_key_id,
@@ -57,9 +60,10 @@ async def write_audit_in_tx(
         """
         INSERT INTO audit_logs (
             tenant_id, actor_id, api_key_id, action_type,
-            target_resource, ip_address, user_agent, request_id, app_sig
+            target_resource, ip_address, user_agent, request_id,
+            event_id, signer, app_sig
         )
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'api', %s)
         """,
         (
             tenant_id,
@@ -70,6 +74,7 @@ async def write_audit_in_tx(
             ip_address,
             user_agent,
             request_id,
+            event_id,
             app_sig,
         ),
     )
@@ -93,8 +98,11 @@ async def commit_auth_failure(
     request_id: UUID,
 ) -> None:
     """Sign and record a pre-tenant `AUTH_FAIL` on the SYSTEM chain in an independent committed tx."""
+    event_id = uuid4()
     target_resource = f"key_prefix:{attempted_prefix}" if attempted_prefix else None
     app_sig = sign_audit_row_fields(
+        signer="api",
+        event_id=event_id,
         tenant_id=None,
         actor_id=None,
         api_key_id=None,
@@ -107,8 +115,8 @@ async def commit_auth_failure(
     async with get_pool().connection() as conn:
         async with conn.transaction():
             await conn.execute(
-                "SELECT log_auth_failure(%s, %s, %s, %s, %s)",
-                (ip_address, user_agent, attempted_prefix, request_id, app_sig),
+                "SELECT log_auth_failure(%s, %s, %s, %s, %s, %s)",
+                (ip_address, user_agent, attempted_prefix, request_id, app_sig, event_id),
             )
 
 

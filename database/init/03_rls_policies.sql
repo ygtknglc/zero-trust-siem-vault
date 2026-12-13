@@ -92,7 +92,10 @@ CREATE POLICY vault_secrets_app_isolation ON vault_secrets
 CREATE POLICY audit_logs_app_isolation ON audit_logs
     FOR ALL TO vault_app_role
     USING (tenant_id = app_current_tenant())
-    WITH CHECK (tenant_id = app_current_tenant());
+    WITH CHECK (
+        tenant_id = app_current_tenant()
+        AND (signer IS NULL OR signer = 'api')
+    );
 
 -- ------------------------------------------------------- siem_worker_role
 -- Explicit policies instead of BYPASSRLS for full auditability.
@@ -171,6 +174,15 @@ CREATE POLICY vault_secrets_owner_definer_select ON vault_secrets
 -- Scoped strictly to pre-tenant AUTH_FAIL rows written by log_auth_failure().
 CREATE POLICY audit_logs_owner_auth_fail_insert ON audit_logs
     FOR INSERT TO vault_owner
-    WITH CHECK (tenant_id IS NULL AND action_type = 'AUTH_FAIL');
+    WITH CHECK (
+        tenant_id IS NULL
+        AND action_type = 'AUTH_FAIL'
+        AND (signer IS NULL OR signer = 'api')
+    );
+
+-- Scoped strictly to SIEM active-response ADMIN entries written by log_siem_action().
+CREATE POLICY audit_logs_owner_siem_admin_insert ON audit_logs
+    FOR INSERT TO vault_owner
+    WITH CHECK (action_type = 'ADMIN' AND signer = 'siem');
 
 RESET ROLE;

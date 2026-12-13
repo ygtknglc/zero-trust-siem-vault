@@ -78,6 +78,30 @@ class Settings(BaseSettings):
         default=None,
         validation_alias="AUDIT_ROW_PUBLIC_KEY",
     )
+    siem_row_signing_key: str | None = Field(
+        default=None,
+        validation_alias="SIEM_ROW_SIGNING_KEY",
+    )
+    siem_row_public_key: str | None = Field(
+        default=None,
+        validation_alias="SIEM_ROW_PUBLIC_KEY",
+    )
+    siem_ip_allowlist: str = Field(
+        default="127.0.0.1/32, ::1/128",
+        validation_alias="SIEM_IP_ALLOWLIST",
+    )
+    dry_run: bool = Field(
+        default=False,
+        validation_alias="DRY_RUN",
+    )
+    rule_poll_interval_seconds: float = Field(
+        default=10.0,
+        validation_alias="RULE_POLL_INTERVAL_SECONDS",
+    )
+    rule_debounce_seconds: float = Field(
+        default=1.0,
+        validation_alias="RULE_DEBOUNCE_SECONDS",
+    )
 
     @property
     def conninfo(self) -> str:

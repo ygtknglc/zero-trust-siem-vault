@@ -16,7 +16,7 @@ VALUES
         1,
         '{"lock_writes_on_violation": false}'::jsonb,
         'T1070',
-        'Audit hash-chain or external Ed25519 anchor integrity violation detected by verifier.'
+        'Audit hash-chain, row signature, replay, or external Ed25519 anchor integrity violation.'
     ),
     (
         'DEFAULT_PARTITION_HIT',
@@ -24,9 +24,19 @@ VALUES
         'LOW',
         NULL,
         1,
-        '{}'::jsonb,
+        '{"action": "NONE"}'::jsonb,
         NULL,
         'Unexpected timestamp landed in audit_logs_default fallback partition.'
+    ),
+    (
+        'INTEGRITY_FAILURE',
+        true,
+        'CRITICAL',
+        NULL,
+        1,
+        '{"action": "NONE"}'::jsonb,
+        'T1565.001',
+        'AES-256-GCM decryption failed integrity/AAD verification (InvalidTag or missing KEK).'
     ),
     (
         'EXFIL_BURST',
@@ -47,6 +57,16 @@ VALUES
         '{"action": "BLOCK_IP", "block_ttl_seconds": 900}'::jsonb,
         'T1110.001',
         'Single source IP generated excessive AUTH_FAIL events within the sliding window.'
+    ),
+    (
+        'BRUTE_FORCE_KEY',
+        true,
+        'HIGH',
+        60,
+        10,
+        '{"action": "NONE"}'::jsonb,
+        'T1110.001',
+        'Single API key prefix targeted by repeated AUTH_FAIL guesses (observe-only to prevent DoS).'
     ),
     (
         'CRED_STUFFING',

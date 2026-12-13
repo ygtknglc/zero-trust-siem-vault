@@ -36,6 +36,8 @@ services:
       # Strip SIEM signing keys and non-app DB credentials imported by env_file.
       ANCHOR_SIGNING_KEY: ""
       ANCHOR_PUBLIC_KEY: ""
+      SIEM_ROW_SIGNING_KEY: ""
+      SIEM_ROW_PUBLIC_KEY: ""
       SIEM_WORKER_PASSWORD: ""
       AUDITOR_RO_PASSWORD: ""
       VAULT_KMS_PASSWORD: ""
@@ -44,7 +46,7 @@ services:
       [
         "sh",
         "-c",
-        "unset ANCHOR_SIGNING_KEY ANCHOR_PUBLIC_KEY SIEM_WORKER_PASSWORD AUDITOR_RO_PASSWORD VAULT_KMS_PASSWORD POSTGRES_PASSWORD && exec uvicorn app.main:app --host 0.0.0.0 --port 8000",
+        "unset ANCHOR_SIGNING_KEY ANCHOR_PUBLIC_KEY SIEM_ROW_SIGNING_KEY SIEM_ROW_PUBLIC_KEY SIEM_WORKER_PASSWORD AUDITOR_RO_PASSWORD VAULT_KMS_PASSWORD POSTGRES_PASSWORD && exec uvicorn app.main:app --host 0.0.0.0 --port 8000",
       ]
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
@@ -77,6 +79,13 @@ services:
       ANCHOR_PUBLIC_KEY: ${ANCHOR_PUBLIC_KEY}
       # Only the PUBLIC half of the API row-authenticity key is exposed to `siem`.
       AUDIT_ROW_PUBLIC_KEY: ${AUDIT_ROW_PUBLIC_KEY}
+      # SIEM signs its own active-response ADMIN rows (signer = 'siem'); only `siem` holds this key.
+      SIEM_ROW_SIGNING_KEY: ${SIEM_ROW_SIGNING_KEY}
+      SIEM_ROW_PUBLIC_KEY: ${SIEM_ROW_PUBLIC_KEY}
+      SIEM_IP_ALLOWLIST: ${SIEM_IP_ALLOWLIST:-127.0.0.1/32,::1/128}
+      DRY_RUN: ${DRY_RUN:-false}
+      RULE_POLL_INTERVAL_SECONDS: ${RULE_POLL_INTERVAL_SECONDS:-10}
+      RULE_DEBOUNCE_SECONDS: ${RULE_DEBOUNCE_SECONDS:-1}
       ANCHOR_FILE_PATH: /var/lib/zerovault/anchors/anchors.jsonl
       ANCHOR_INTERVAL_SECONDS: ${ANCHOR_INTERVAL_SECONDS:-60}
       VERIFY_INTERVAL_SECONDS: ${VERIFY_INTERVAL_SECONDS:-30}

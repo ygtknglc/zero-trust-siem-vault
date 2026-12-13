@@ -84,7 +84,10 @@ def _seed_tenant_audit_rows(
             target = f"secret-{idx + 1}"
             ua = f"AnchorTest/{idx + 1}"
             req_id = uuid.uuid4()
+            event_id = uuid.uuid4()
             app_sig = sign_audit_row_fields(
+                signer="api",
+                event_id=event_id,
                 tenant_id=tenant_id,
                 actor_id=None,
                 api_key_id=None,
@@ -103,11 +106,11 @@ def _seed_tenant_audit_rows(
                     """
                     INSERT INTO audit_logs (
                         tenant_id, action_type, target_resource, ip_address,
-                        user_agent, request_id, app_sig
+                        user_agent, request_id, event_id, signer, app_sig
                     )
-                    VALUES (%s, 'READ', %s, %s, %s, %s, %s)
+                    VALUES (%s, 'READ', %s, %s, %s, %s, %s, 'api', %s)
                     """,
-                    (tenant_id, target, ip_address, ua, req_id, app_sig),
+                    (tenant_id, target, ip_address, ua, req_id, event_id, app_sig),
                 )
 
     with _connect(SUPERUSER) as su:
@@ -265,7 +268,7 @@ def test_c_rogue_dba_delete_and_full_recompute_passes_checks_1_to_3_caught_only_
                 """
                 SELECT log_id, created_at, tenant_id, actor_id, api_key_id,
                        action_type, target_resource, pg_catalog.host(ip_address),
-                       user_agent, request_id, app_sig
+                       user_agent, request_id, signer, event_id, app_sig
                 FROM audit_logs
                 WHERE chain_id = %s
                 ORDER BY chain_seq ASC
@@ -286,6 +289,8 @@ def test_c_rogue_dba_delete_and_full_recompute_passes_checks_1_to_3_caught_only_
                     ip_host,
                     ua,
                     req_id,
+                    row_signer,
+                    row_event_id,
                     app_sig,
                 ) = row
                 sig_bytes = bytes(app_sig) if app_sig is not None else None
@@ -302,6 +307,8 @@ def test_c_rogue_dba_delete_and_full_recompute_passes_checks_1_to_3_caught_only_
                     request_id=req_id,
                     created_at=created_at,
                     prev_hash=prev_h,
+                    signer=row_signer,
+                    event_id=row_event_id,
                     app_sig=sig_bytes,
                 )
                 su.execute(
@@ -599,6 +606,7 @@ def test_finding_1_pre_anchor_edit_missed_by_incremental_caught_by_full_and_work
             tick_sleep=0.02,
             stop_when=_alert_persisted_or_timeout,
             register_signals=False,
+            rules_enabled=False,
         )
 
         with _connect(SUPERUSER) as su:
@@ -690,7 +698,10 @@ def test_finding_3_replica_mode_forged_tail_row_passes_checks_1_to_7_caught_only
         attacker_sk = Ed25519PrivateKey.generate()
         forged_ts = datetime.now(timezone.utc) + timedelta(milliseconds=5)
         forged_req_id = uuid.uuid4()
+        forged_event_id = uuid.uuid4()
         fake_sig = sign_audit_row_fields(
+            signer="api",
+            event_id=forged_event_id,
             tenant_id=tid,
             actor_id=None,
             api_key_id=None,
@@ -722,6 +733,8 @@ def test_finding_3_replica_mode_forged_tail_row_passes_checks_1_to_7_caught_only
                 request_id=forged_req_id,
                 created_at=forged_ts,
                 prev_hash=seq2_hash,
+                signer="api",
+                event_id=forged_event_id,
                 app_sig=fake_sig,
             )
 
@@ -731,16 +744,18 @@ def test_finding_3_replica_mode_forged_tail_row_passes_checks_1_to_7_caught_only
                     """
                     INSERT INTO audit_logs (
                         chain_id, tenant_id, chain_seq, action_type, target_resource,
-                        ip_address, user_agent, request_id, app_sig, prev_hash, curr_hash, created_at
+                        ip_address, user_agent, request_id, event_id, signer, app_sig,
+                        prev_hash, curr_hash, created_at
                     )
                     VALUES (%s, %s, 3, 'ADMIN', 'forged-clearance', '10.10.0.99',
-                            'RogueDBA/Replica', %s, %s, %s, %s, %s)
+                            'RogueDBA/Replica', %s, %s, 'api', %s, %s, %s, %s)
                     RETURNING log_id
                     """,
                     (
                         tid,
                         tid,
                         forged_req_id,
+                        forged_event_id,
                         fake_sig,
                         seq2_hash,
                         forged_curr_hash,
@@ -775,6 +790,73 @@ def test_finding_3_replica_mode_forged_tail_row_passes_checks_1_to_7_caught_only
         assert alert[0] == "CRITICAL"
         assert alert[1]["violation_type"] == "FORGED_ROW"
         assert alert[1]["log_id"] == forged_log_id
+    finally:
+        _cleanup_chain(tid)
+
+
+# === F6 prerequisite fix: replayed genuine row -> ONLY check #9
+def test_replayed_genuine_row_passes_checks_1_to_8_caught_only_by_check_9(anchor_env):
+    _reset_system_chain_and_mirrors()
+    tid = uuid.uuid4()
+    try:
+        _seed_tenant_audit_rows(tid, 2)
+        anchor_once(anchor_file=anchor_env["anchor_file"])
+
+        # Rogue DBA copies the genuine seq=2 row (with its valid app_sig/event_id) twice to the
+        # chain tail via `session_replication_role = replica`, recomputing valid hashes.
+        with _connect(SUPERUSER) as su:
+            src = su.execute(
+                """
+                SELECT tenant_id, actor_id, api_key_id, action_type, target_resource,
+                       host(ip_address), user_agent, request_id, event_id, signer, app_sig, curr_hash
+                FROM audit_logs WHERE chain_id = %s AND chain_seq = 2
+                """,
+                (tid,),
+            ).fetchone()
+            (t_id, actor_id, key_id, action, target, ip_host, ua, req_id,
+             event_id, signer, app_sig, last_hash) = src
+            prev_h = bytes(last_hash)
+            replay_log_ids: list[int] = []
+            su.execute("SET LOCAL session_replication_role = replica")
+            for new_seq in (3, 4):
+                ts = datetime.now(timezone.utc) + timedelta(milliseconds=new_seq)
+                curr = compute_entry_hash(
+                    chain_id=tid, chain_seq=new_seq, tenant_id=t_id, actor_id=actor_id,
+                    api_key_id=key_id, action_type=action, target_resource=target,
+                    ip_host=ip_host, user_agent=ua, request_id=req_id, created_at=ts,
+                    prev_hash=prev_h, signer=signer, event_id=event_id, app_sig=bytes(app_sig),
+                )
+                replay_log_ids.append(
+                    int(
+                        su.execute(
+                            """
+                            INSERT INTO audit_logs (
+                                chain_id, tenant_id, chain_seq, action_type, target_resource,
+                                ip_address, user_agent, request_id, event_id, signer, app_sig,
+                                prev_hash, curr_hash, created_at
+                            )
+                            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                            RETURNING log_id
+                            """,
+                            (tid, t_id, new_seq, action, target, ip_host, ua, req_id,
+                             event_id, signer, app_sig, prev_h, curr, ts),
+                        ).fetchone()[0]
+                    )
+                )
+                prev_h = curr
+            su.execute(
+                "UPDATE chain_head SET last_seq = 4, last_hash = %s WHERE chain_id = %s",
+                (prev_h, tid),
+            )
+
+        for full_flag in (True, False):
+            report = verify_all_chains(full=full_flag, anchor_file=anchor_env["anchor_file"])
+            for chk in range(1, 9):
+                assert report.checks_passed[chk] is True, f"check #{chk} should be clean"
+            assert report.checks_passed[9] is False
+            tv = _tenant_violations(report, tid)
+            assert {v.violation_type for v in tv} == {"REPLAYED_ROW"}
+            assert sorted(v.log_id for v in tv) == sorted(replay_log_ids)
     finally:
         _cleanup_chain(tid)
 

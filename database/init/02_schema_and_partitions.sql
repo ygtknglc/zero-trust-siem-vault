@@ -71,7 +71,9 @@ CREATE TABLE audit_logs (
     ip_address       inet NOT NULL,
     user_agent       text,
     request_id       uuid,
-    app_sig          bytea,             -- Ed25519 signature by API (`AUDIT_ROW_SIGNING_KEY`)
+    event_id         uuid,             -- per-row UUID guaranteeing unique deterministic Ed25519 app_sig
+    signer           text CHECK (signer IN ('api', 'siem')),
+    app_sig          bytea,            -- Ed25519 signature by `api` or `siem`
     prev_hash        bytea NOT NULL,
     curr_hash        bytea NOT NULL,
     created_at       timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -127,6 +129,12 @@ CREATE TABLE blocked_ips (
     reason            text,
     blocked_until     timestamptz,
     created_by_alert  uuid REFERENCES security_alerts (alert_id)
+);
+
+CREATE TABLE siem_state (
+    rule_id               text PRIMARY KEY REFERENCES detection_rules (rule_id),
+    last_processed_log_id bigint NOT NULL DEFAULT 0,
+    updated_at            timestamptz NOT NULL DEFAULT now()
 );
 
 -- ------------------------------------------------------------- partitions
@@ -186,5 +194,7 @@ CREATE INDEX audit_logs_chain_seq
     ON audit_logs (chain_id, chain_seq);
 CREATE INDEX audit_logs_authfail_ip_time
     ON audit_logs (ip_address, created_at) WHERE action_type = 'AUTH_FAIL';
+CREATE INDEX audit_logs_app_sig
+    ON audit_logs (app_sig) WHERE app_sig IS NOT NULL;
 
 RESET ROLE;

@@ -78,6 +78,8 @@ BEGIN
             pg_catalog.to_char(NEW.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
         ) || '|' ||
         public.canonical_audit_field(pg_catalog.encode(NEW.prev_hash, 'hex')) || '|' ||
+        public.canonical_audit_field(NEW.signer) || '|' ||
+        public.canonical_audit_field(NEW.event_id::text) || '|' ||
         public.canonical_audit_field(pg_catalog.encode(NEW.app_sig, 'hex'));
 
     NEW.curr_hash := extensions.digest(
@@ -126,7 +128,8 @@ CREATE FUNCTION log_auth_failure(
     p_user_agent       text,
     p_attempted_prefix text,
     p_request_id       uuid,
-    p_app_sig          bytea DEFAULT NULL
+    p_app_sig          bytea DEFAULT NULL,
+    p_event_id         uuid  DEFAULT NULL
 )
 RETURNS void
 LANGUAGE plpgsql
@@ -135,11 +138,18 @@ SET search_path = pg_catalog, public
 AS $$
 DECLARE
     v_target text;
+    v_signer text;
 BEGIN
     IF p_attempted_prefix IS NOT NULL AND p_attempted_prefix <> '' THEN
         v_target := 'key_prefix:' || p_attempted_prefix;
     ELSE
         v_target := NULL;
+    END IF;
+
+    IF p_app_sig IS NOT NULL THEN
+        v_signer := 'api';
+    ELSE
+        v_signer := NULL;
     END IF;
 
     INSERT INTO public.audit_logs (
@@ -151,6 +161,8 @@ BEGIN
         ip_address,
         user_agent,
         request_id,
+        event_id,
+        signer,
         app_sig
     )
     VALUES (
@@ -162,6 +174,62 @@ BEGIN
         p_ip,
         p_user_agent,
         p_request_id,
+        p_event_id,
+        v_signer,
+        p_app_sig
+    );
+END;
+$$;
+
+-- ------------------------------------------------- SIEM active-response log
+-- Appends an Ed25519-signed (`SIEM_ROW_SIGNING_KEY`, `signer = 'siem'`) ADMIN
+-- record onto either the affected tenant's chain or `SYSTEM_CHAIN_ID` (when
+-- `p_tenant_id IS NULL`, e.g. unauthenticated IP blocks).
+CREATE FUNCTION log_siem_action(
+    p_tenant_id    uuid,
+    p_action       text,
+    p_target       text,
+    p_evidence_ref uuid,
+    p_app_sig      bytea,
+    p_event_id     uuid DEFAULT NULL
+)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+    v_event_id uuid := coalesce(p_event_id, p_evidence_ref);
+    v_target   text := p_action || ':' || p_target;
+BEGIN
+    IF v_event_id IS NULL THEN
+        RAISE EXCEPTION 'log_siem_action requires a non-null event_id or evidence_ref';
+    END IF;
+
+    INSERT INTO public.audit_logs (
+        tenant_id,
+        actor_id,
+        api_key_id,
+        action_type,
+        target_resource,
+        ip_address,
+        user_agent,
+        request_id,
+        event_id,
+        signer,
+        app_sig
+    )
+    VALUES (
+        p_tenant_id,
+        NULL,
+        NULL,
+        'ADMIN',
+        v_target,
+        '127.0.0.1'::inet,
+        'zerovault-siem',
+        p_evidence_ref,
+        v_event_id,
+        'siem',
         p_app_sig
     );
 END;

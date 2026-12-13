@@ -32,7 +32,7 @@ def _fetch_chain_rows(conn: psycopg.Connection, chain_id: uuid.UUID) -> list[dic
         """
         SELECT log_id, chain_id, chain_seq, tenant_id, actor_id, api_key_id,
                action_type, target_resource, pg_catalog.host(ip_address) AS ip_host,
-               user_agent, request_id, created_at, prev_hash, curr_hash, app_sig,
+               user_agent, request_id, created_at, prev_hash, curr_hash, signer, event_id, app_sig,
                tableoid::regclass::text AS part_name
         FROM audit_logs
         WHERE chain_id = %s
@@ -64,6 +64,8 @@ def _assert_chain_intact(rows: list[dict], chain_id: uuid.UUID) -> None:
             request_id=row["request_id"],
             created_at=row["created_at"],
             prev_hash=bytes(row["prev_hash"]),
+            signer=row["signer"],
+            event_id=row["event_id"],
             app_sig=app_sig,
         )
         assert bytes(row["curr_hash"]) == recomputed
@@ -333,7 +335,10 @@ def test_tenants_and_auth_fail_use_independent_chains_and_emit_notify(app_conn, 
             "INSERT INTO audit_logs (tenant_id, action_type, ip_address) VALUES (%s, 'WRITE', '10.2.0.1')",
             (t2,),
         )
+        auth_event_id = uuid.uuid4()
         auth_sig = sign_audit_row_fields(
+            signer="api",
+            event_id=auth_event_id,
             tenant_id=None,
             actor_id=None,
             api_key_id=None,
@@ -344,8 +349,8 @@ def test_tenants_and_auth_fail_use_independent_chains_and_emit_notify(app_conn, 
             request_id=req_id,
         )
         app_conn.execute(
-            "SELECT log_auth_failure('203.0.113.9', 'bad-bot/1.0', 'abcd1234', %s, %s)",
-            (req_id, auth_sig),
+            "SELECT log_auth_failure('203.0.113.9', 'bad-bot/1.0', 'abcd1234', %s, %s, %s)",
+            (req_id, auth_sig, auth_event_id),
         )
         app_conn.commit()
 

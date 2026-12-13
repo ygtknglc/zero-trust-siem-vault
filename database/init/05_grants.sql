@@ -16,7 +16,8 @@ GRANT SELECT, INSERT ON organizations, users, api_keys TO vault_app_role;
 GRANT SELECT ON audit_logs TO vault_app_role;
 GRANT INSERT (
     tenant_id, actor_id, api_key_id, action_type,
-    target_resource, ip_address, user_agent, request_id, app_sig
+    target_resource, ip_address, user_agent, request_id,
+    event_id, signer, app_sig
 ) ON audit_logs TO vault_app_role;
 GRANT SELECT ON blocked_ips TO vault_app_role;
 -- chain_head: intentionally no grant (only the SECURITY DEFINER trigger touches it).
@@ -26,6 +27,7 @@ GRANT SELECT ON audit_logs, organizations, detection_rules TO siem_worker_role;
 GRANT SELECT, INSERT ON chain_anchors TO siem_worker_role;
 GRANT SELECT, INSERT, UPDATE ON security_alerts TO siem_worker_role;
 GRANT SELECT, INSERT, UPDATE ON blocked_ips TO siem_worker_role;
+GRANT SELECT, INSERT, UPDATE ON siem_state TO siem_worker_role;
 GRANT SELECT ON users, api_keys TO siem_worker_role;
 -- Column-level: the worker may only flip revocation state.
 GRANT UPDATE (is_revoked, revoked_at, revoked_reason) ON users, api_keys TO siem_worker_role;
@@ -47,5 +49,6 @@ GRANT UPDATE (wrapped_dek, dek_nonce, key_version)
 GRANT EXECUTE ON FUNCTION app_current_tenant() TO vault_app_role, auditor_ro_role;
 -- Pre-tenant API key lookup, AUTH_FAIL writer, and BOLA probe helper are strictly for the API service.
 GRANT EXECUTE ON FUNCTION lookup_api_key(text) TO vault_app_role;
-GRANT EXECUTE ON FUNCTION log_auth_failure(inet, text, text, uuid, bytea) TO vault_app_role;
+GRANT EXECUTE ON FUNCTION log_auth_failure(inet, text, text, uuid, bytea, uuid) TO vault_app_role;
 GRANT EXECUTE ON FUNCTION secret_exists(uuid) TO vault_app_role;
+GRANT EXECUTE ON FUNCTION log_siem_action(uuid, text, text, uuid, bytea, uuid) TO siem_worker_role;

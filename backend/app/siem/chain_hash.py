@@ -1,15 +1,13 @@
 """Length-prefixed canonical audit serialization, SHA-256 chain hashing, and Ed25519 row signing.
 
 Bit-for-bit identical to `canonical_audit_field()` and `audit_logs_hash_chain_trg()`
-in `database/init/04_hash_chain_triggers.sql`. Shared between the API audit writer
-and the SIEM chain verifier.
+in `database/init/04_hash_chain_triggers.sql`. Shared between the API audit writer,
+the SIEM active-response writer, and the SIEM 9-point chain verifier.
 
-IMPORTANT on `ip_address` vs `ip_host`:
-Python's `ipaddress` normalizes IPv4-compatible IPv6 addresses like `'::1.2.3.4'`
-to `'::102:304'`, whereas PostgreSQL `pg_catalog.host('::1.2.3.4'::inet)` returns
-`'::1.2.3.4'`. `format_ip_host()` preserves `::d.d.d.d` to match PG at sign time,
-and when verifying rows read from PostgreSQL, `SELECT host(ip_address)` is passed
-verbatim via `ip_host=...` so zero Python IP reformatting occurs.
+Each signed row binds:
+  - `signer` (`'api'` signed with `AUDIT_ROW_SIGNING_KEY`, or `'siem'` signed with `SIEM_ROW_SIGNING_KEY`)
+  - `event_id` (a fresh per-row UUIDv4 so two legitimate rows NEVER produce identical deterministic Ed25519 signatures)
+  - the 8 application event columns.
 """
 import base64
 import binascii
@@ -19,6 +17,7 @@ from ipaddress import IPv4Address, IPv4Interface, IPv6Address, IPv6Interface, ip
 import os
 from pathlib import Path
 import re
+from typing import Literal
 from uuid import UUID
 
 from cryptography.exceptions import InvalidSignature
@@ -33,14 +32,15 @@ SYSTEM_CHAIN_ID = UUID("00000000-0000-0000-0000-000000000000")
 
 ED25519_KEY_BYTES = 32
 ED25519_SIG_BYTES = 64
-ROW_SIG_DOMAIN_PREFIX = b"ZEROVAULT_AUDIT_ROW_V1|"
+ROW_SIG_DOMAIN_PREFIX = b"ZEROVAULT_AUDIT_ROW_V2|"
 _IPV4_COMPAT_V6_RE = re.compile(r"^::(\d{1,3}(?:\.\d{1,3}){3})(?:/\d+)?$")
 
+SignerType = Literal["api", "siem"]
 IPAddressLike = str | IPv4Address | IPv6Address | IPv4Interface | IPv6Interface
 
 
 class RowSigningKeyError(ValueError):
-    """Raised when `AUDIT_ROW_SIGNING_KEY` or `AUDIT_ROW_PUBLIC_KEY` is missing or malformed."""
+    """Raised when an Ed25519 row-signing or public key is missing or malformed."""
 
 
 def encode_canonical_field(value: str | None) -> bytes:
@@ -68,7 +68,6 @@ def format_ip_host(ip_address: IPAddressLike) -> str:
     raw = str(ip_address).strip()
     match = _IPV4_COMPAT_V6_RE.match(raw)
     if match is not None:
-        # Validate the embedded IPv4 octets while preserving PG's `::a.b.c.d` output form.
         ip_interface(match.group(1))
         return f"::{match.group(1)}"
     return ip_interface(raw).ip.compressed
@@ -112,9 +111,11 @@ def canonicalize_audit_record(
     request_id: UUID | str | None,
     created_at: datetime,
     prev_hash: bytes,
+    signer: str | None = None,
+    event_id: UUID | str | None = None,
     app_sig: bytes | None = None,
 ) -> bytes:
-    """Build the exact 13-field UTF-8 byte sequence hashed by `audit_logs_hash_chain_trg()`."""
+    """Build the exact 15-field UTF-8 byte sequence hashed by `audit_logs_hash_chain_trg()`."""
     if isinstance(chain_seq, bool) or not isinstance(chain_seq, int) or chain_seq < 1:
         raise ValueError("chain_seq must be a positive integer")
 
@@ -132,6 +133,8 @@ def canonicalize_audit_record(
         _uuid_str(request_id),
         format_utc_timestamp(created_at),
         bytes(prev_hash).hex(),
+        signer,
+        _uuid_str(event_id),
         app_sig_hex,
     )
     return b"|".join(encode_canonical_field(field) for field in fields)
@@ -152,6 +155,8 @@ def compute_entry_hash(
     request_id: UUID | str | None,
     created_at: datetime,
     prev_hash: bytes,
+    signer: str | None = None,
+    event_id: UUID | str | None = None,
     app_sig: bytes | None = None,
 ) -> bytes:
     """Return the 32-byte SHA-256 `curr_hash` for an `audit_logs` record."""
@@ -169,6 +174,8 @@ def compute_entry_hash(
         request_id=request_id,
         created_at=created_at,
         prev_hash=prev_hash,
+        signer=signer,
+        event_id=event_id,
         app_sig=app_sig,
     )
     return hashlib.sha256(payload).digest()
@@ -208,8 +215,22 @@ def load_row_public_key(raw_b64: str | None = None) -> Ed25519PublicKey:
     )
 
 
+def load_siem_row_signing_key(raw_b64: str | None = None) -> Ed25519PrivateKey:
+    return Ed25519PrivateKey.from_private_bytes(
+        _read_row_key_env("SIEM_ROW_SIGNING_KEY", raw_b64)
+    )
+
+
+def load_siem_row_public_key(raw_b64: str | None = None) -> Ed25519PublicKey:
+    return Ed25519PublicKey.from_public_bytes(
+        _read_row_key_env("SIEM_ROW_PUBLIC_KEY", raw_b64)
+    )
+
+
 def canonicalize_row_signature_payload(
     *,
+    signer: SignerType,
+    event_id: UUID | str,
     tenant_id: UUID | str | None,
     actor_id: UUID | str | None,
     api_key_id: UUID | str | None,
@@ -220,8 +241,12 @@ def canonicalize_row_signature_payload(
     user_agent: str | None,
     request_id: UUID | str | None,
 ) -> bytes:
-    """Domain-separated canonical payload for Ed25519 `app_sig` over the 8 application fields."""
+    """Domain-separated canonical payload for Ed25519 `app_sig` over signer + event_id + 8 fields."""
+    if signer not in ("api", "siem"):
+        raise ValueError(f"Unsupported signer: {signer!r}")
     fields: tuple[str | None, ...] = (
+        signer,
+        _uuid_str(event_id),
         _uuid_str(tenant_id),
         _uuid_str(actor_id),
         _uuid_str(api_key_id),
@@ -257,6 +282,7 @@ def get_row_signing_key() -> Ed25519PrivateKey:
 
 def sign_audit_row_fields(
     *,
+    event_id: UUID | str,
     tenant_id: UUID | str | None,
     actor_id: UUID | str | None,
     api_key_id: UUID | str | None,
@@ -266,11 +292,22 @@ def sign_audit_row_fields(
     ip_host: str | None = None,
     user_agent: str | None,
     request_id: UUID | str | None,
+    signer: SignerType = "api",
     signing_key: Ed25519PrivateKey | None = None,
 ) -> bytes:
-    """Sign an audit row's 8 application fields with `AUDIT_ROW_SIGNING_KEY` (64-byte Ed25519)."""
-    priv = signing_key if signing_key is not None else get_row_signing_key()
+    """Sign an audit row with the appropriate Ed25519 private key (`'api'` or `'siem'`)."""
+    if signing_key is not None:
+        priv = signing_key
+    elif signer == "api":
+        priv = get_row_signing_key()
+    elif signer == "siem":
+        priv = load_siem_row_signing_key()
+    else:
+        raise ValueError(f"Unsupported signer: {signer!r}")
+
     payload = canonicalize_row_signature_payload(
+        signer=signer,
+        event_id=event_id,
         tenant_id=tenant_id,
         actor_id=actor_id,
         api_key_id=api_key_id,
@@ -287,7 +324,10 @@ def sign_audit_row_fields(
 def verify_audit_row_signature(
     *,
     app_sig: bytes | None,
-    public_key: Ed25519PublicKey,
+    signer: str | None,
+    event_id: UUID | str | None,
+    api_public_key: Ed25519PublicKey,
+    siem_public_key: Ed25519PublicKey,
     tenant_id: UUID | str | None,
     actor_id: UUID | str | None,
     api_key_id: UUID | str | None,
@@ -297,10 +337,19 @@ def verify_audit_row_signature(
     user_agent: str | None,
     request_id: UUID | str | None,
 ) -> bool:
-    """Verify a row's `app_sig` against `AUDIT_ROW_PUBLIC_KEY` (Check 8)."""
-    if app_sig is None or len(app_sig) != ED25519_SIG_BYTES:
+    """Verify a row's `app_sig` selecting `AUDIT_ROW_PUBLIC_KEY` or `SIEM_ROW_PUBLIC_KEY` by `signer`."""
+    if (
+        app_sig is None
+        or len(app_sig) != ED25519_SIG_BYTES
+        or event_id is None
+        or signer not in ("api", "siem")
+    ):
         return False
+
+    selected_pub = api_public_key if signer == "api" else siem_public_key
     payload = canonicalize_row_signature_payload(
+        signer=signer,
+        event_id=event_id,
         tenant_id=tenant_id,
         actor_id=actor_id,
         api_key_id=api_key_id,
@@ -311,7 +360,7 @@ def verify_audit_row_signature(
         request_id=request_id,
     )
     try:
-        public_key.verify(bytes(app_sig), payload)
+        selected_pub.verify(bytes(app_sig), payload)
         return True
     except InvalidSignature:
         return False
