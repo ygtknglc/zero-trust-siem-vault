@@ -3,3 +3,6 @@
 __pycache__/
 .pytest_cache/
 anchors/
+
+# asciinema recordings (only docs/demo.gif is committed)
+*.cast

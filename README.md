@@ -1,6 +1,6 @@
 # ZeroVault
 
-[![ZeroVault CI](https://github.com/ygtknglc/zerovault/actions/workflows/ci.yml/badge.svg)](https://github.com/ygtknglc/zerovault/actions/workflows/ci.yml)
+[![ZeroVault CI](https://github.com/ygtknglc/zero-trust-siem-vault/actions/workflows/ci.yml/badge.svg)](https://github.com/ygtknglc/zero-trust-siem-vault/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 Zero-Trust multi-tenant secrets vault with application-layer AES-256-GCM envelope encryption, a tamper-evident PostgreSQL SHA-256 audit hash chain backed by Ed25519 row signatures and external anchoring, and a deterministic `LISTEN/NOTIFY` active SIEM. Designed so that even a rogue PostgreSQL superuser cannot read secrets, silently rewrite history, or frame innocent users.
@@ -157,7 +157,7 @@ Measured on **Apple M3 (8 GB RAM)** running **PostgreSQL 16.16 (aarch64-linux)**
 ## Project Structure
 
 ```text
-zerovault/
+zero-trust-siem-vault/
 ├── .github/workflows/ci.yml        # ruff lint + pytest + make simulate-short
 ├── Makefile                        # up / down / test / simulate / simulate-short / bench
 ├── docker-compose.yml              # db, api, siem, and multi-subnet simulator

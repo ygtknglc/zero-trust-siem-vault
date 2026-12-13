@@ -959,10 +959,8 @@ def run_simulation(*, short_mode: bool = False) -> int:
         tamper_ts = time.monotonic()
 
         # First poll 7f's active-response suppression (`EVIDENCE_TAMPERED` via LISTEN ~1-2s).
-        s7_started = _db_now(su) - (datetime.now(timezone.utc) - datetime.now(timezone.utc))
-        # Capture DB timestamp before Rogue DBA alert polling (tamper already committed above,
-        # and each dba_7* tenant is unique per run, so s7_alert_floor = s6_started covers all).
-        _ = s7_started
+        # Alert floor for the Rogue DBA polls below: each dba_7* tenant is unique per run,
+        # so `s6_started` (captured before scenario 6) safely excludes earlier runs' alerts.
         ev_tampered_alert, ev_tampered_lat = _poll_until(
             lambda: su.execute(
                 """
