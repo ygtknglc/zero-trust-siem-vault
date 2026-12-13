@@ -1,7 +1,6 @@
 """F1 role / privilege tests (no RLS or triggers yet; those come in later phases)."""
 import uuid
 
-import psycopg
 import pytest
 from psycopg import errors
 

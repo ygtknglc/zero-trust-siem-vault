@@ -1,0 +1,33 @@
+Timing is on.
+DROP SCHEMA
+Time: 2.008 ms
+CREATE SCHEMA
+Time: 5.144 ms
+CREATE TABLE
+Time: 9.012 ms
+CREATE TABLE
+Time: 7.799 ms
+CREATE TABLE
+Time: 6.059 ms
+DO
+Time: 31.851 ms
+INSERT 0 50
+Time: 2.474 ms
+INSERT 0 5000000
+Time: 55822.353 ms (00:55.822)
+CREATE TABLE
+Time: 132.011 ms
+INSERT 0 5000000
+Time: 37614.891 ms (00:37.615)
+ANALYZE
+Time: 10.689 ms
+ANALYZE
+Time: 8115.955 ms (00:08.116)
+ANALYZE
+Time: 2106.547 ms (00:02.107)
+ total_rows | pct_read | pct_write | pct_auth_fail | pct_policy_viol 
+------------+----------+-----------+---------------+-----------------
+    5000000 |    85.00 |     10.00 |          4.00 |            1.00
+(1 row)
+
+Time: 1193.631 ms (00:01.194)

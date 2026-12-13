@@ -16,7 +16,6 @@ from psycopg import errors
 from app.cli.rotate_kek import main as rotate_kek_cli_main
 from app.cli.rotate_kek import rotate_kek, rotate_kek_detailed
 from app.core.crypto import (
-    EncryptedSecret,
     KeyConfigurationError,
     LocalKeyProvider,
     UnknownKeyVersionError,
@@ -436,7 +435,7 @@ async def test_vault_crud_lifecycle_and_put_reencrypts_with_fresh_dek_and_nonce(
             (sid,),
         ).fetchone()
 
-    for old_col, new_col in zip(first_crypto, second_crypto):
+    for old_col, new_col in zip(first_crypto, second_crypto, strict=True):
         assert bytes(old_col) != bytes(new_col)
 
     get_resp = await vault_client.get(f"/v1/secrets/{sid}", headers=dev_hdrs)

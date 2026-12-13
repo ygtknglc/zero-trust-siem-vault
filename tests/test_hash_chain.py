@@ -41,7 +41,7 @@ def _fetch_chain_rows(conn: psycopg.Connection, chain_id: uuid.UUID) -> list[dic
         (chain_id,),
     )
     cols = [desc.name for desc in cur.description]
-    return [dict(zip(cols, row)) for row in cur.fetchall()]
+    return [dict(zip(cols, row, strict=True)) for row in cur.fetchall()]
 
 
 def _assert_chain_intact(rows: list[dict], chain_id: uuid.UUID) -> None:

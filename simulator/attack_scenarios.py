@@ -15,7 +15,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import fcntl
-from ipaddress import ip_address, ip_network
+from ipaddress import ip_network
 import os
 import random
 import socket
@@ -162,9 +162,14 @@ def _select_source_ip(
     conn: psycopg.Connection,
     target_url: str,
     used_ips: set[str],
-) -> str:
+    allowlist_nets: list[Any],
+) -> str | None:
     primary = _routed_local_ip(target_url)
-    if primary not in used_ips and not _is_currently_blocked(conn, primary):
+    if (
+        primary not in used_ips
+        and not _is_currently_blocked(conn, primary)
+        and not is_allowlisted(f"{primary}/32", allowlist_nets)
+    ):
         used_ips.add(primary)
         return primary
 
@@ -181,14 +186,17 @@ def _select_source_ip(
     candidates = [str(net.network_address + host_id) for host_id in range(50, 250)]
     random.shuffle(candidates)
     for cand in candidates:
-        if cand in reserved or _is_currently_blocked(conn, cand):
+        if (
+            cand in reserved
+            or _is_currently_blocked(conn, cand)
+            or is_allowlisted(f"{cand}/32", allowlist_nets)
+        ):
             continue
         if ifindex is not None and _netlink_add_ipv4(ifindex, cand, 24):
             used_ips.add(cand)
             return cand
 
-    used_ips.add(primary)
-    return primary
+    return None
 
 
 def _http_client(base_url: str, source_ip: str) -> httpx.Client:
@@ -276,17 +284,24 @@ def run_simulation(*, short_mode: bool = False) -> int:
 
     with psycopg.connect(su_dsn, autocommit=True, row_factory=dict_row) as su:
         used_ips: set[str] = set()
-        user_ip = _select_source_ip(su, api_user_url, used_ips)
-        bf_ip = _select_source_ip(su, api_bf_url, used_ips)
-        cs_ip = _select_source_ip(su, api_cs_url, used_ips)
+        user_ip = _select_source_ip(su, api_user_url, used_ips, allowlist_nets)
+        bf_ip = _select_source_ip(su, api_bf_url, used_ips, allowlist_nets)
+        cs_ip = _select_source_ip(su, api_cs_url, used_ips, allowlist_nets)
 
-        _header_block(console, short_mode, user_ip, bf_ip, cs_ip)
-
-        # Verify distinct, non-allowlisted IPs when running on the multi-subnet Docker topology.
-        ips_distinct = len({user_ip, bf_ip, cs_ip}) == 3
-        none_allowlisted = not any(
-            is_allowlisted(f"{ip_val}/32", allowlist_nets) for ip_val in (user_ip, bf_ip, cs_ip)
+        selected = [ip_val for ip_val in (user_ip, bf_ip, cs_ip) if ip_val is not None]
+        ips_distinct = len(selected) == 3 and len(set(selected)) == 3
+        none_allowlisted = len(selected) == 3 and not any(
+            is_allowlisted(f"{ip_val}/32", allowlist_nets) for ip_val in selected
         )
+        if not ips_distinct or not none_allowlisted:
+            console.print(
+                f"[bold red]ERROR: 3 distinct non-allowlisted source IPs could not be allocated "
+                f"(selected: user={user_ip!r}, bf={bf_ip!r}, cs={cs_ip!r}).[/]"
+            )
+            return 1
+
+        assert user_ip is not None and bf_ip is not None and cs_ip is not None
+        _header_block(console, short_mode, user_ip, bf_ip, cs_ip)
 
         # ========================================================== 1. SETUP
         _print_scenario_intro(

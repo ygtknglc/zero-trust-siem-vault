@@ -1,4 +1,4 @@
-.PHONY: up down test simulate simulate-short
+.PHONY: up down test simulate simulate-short bench
 
 VENV := .venv
 
@@ -31,3 +31,10 @@ simulate-short:
 	docker compose up -d --build --wait
 	docker compose build -q simulator
 	docker compose run --rm simulator python -m simulator.attack_scenarios --short
+
+bench:
+	@test -f .env || cp .env.example .env
+	docker compose up -d --wait db
+	@mkdir -p database/benchmarks/results
+	docker compose exec -T db psql -U postgres -d vault < database/benchmarks/generate_synthetic_logs.sql > database/benchmarks/results/01_generate_synthetic_logs.txt
+	docker compose exec -T db psql -U postgres -d vault < database/benchmarks/run_explain_analyze.sql > database/benchmarks/results/02_explain_analyze.txt

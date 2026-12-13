@@ -2,6 +2,7 @@
 
 > **Kod adı:** `zero-trust-siem-vault`
 > **Sürüm:** v2 (revize spec — teknik hatalar düzeltildi, anchoring + threat model eklendi)
+> **Son Durum:** ✅ **v1.0.0 — Tüm fazlar (F1–F8) tamamlandı, doğrulandı ve belgelendi.**
 > **Sahibi:** Yiğit Kangalcı
 > **Amaç:** GitHub portföyünde ileri düzey PostgreSQL mühendisliği + uygulamalı siber güvenlik (defansif ağırlıklı) yetkinliğini kanıtlayan, uçtan uca çalışan, test edilmiş bir sistem.
 
