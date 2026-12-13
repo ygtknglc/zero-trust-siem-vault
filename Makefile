@@ -37,4 +37,4 @@ bench:
 	docker compose up -d --wait db
 	@mkdir -p database/benchmarks/results
 	docker compose exec -T db psql -U postgres -d vault < database/benchmarks/generate_synthetic_logs.sql > database/benchmarks/results/01_generate_synthetic_logs.txt
-	docker compose exec -T db psql -U postgres -d vault < database/benchmarks/run_explain_analyze.sql > database/benchmarks/results/02_explain_analyze.txt
+	docker compose exec -T db psql -U postgres -d vault < database/benchmarks/run_explain_analyze.sql > database/benchmarks/results/02_explain_analyze.txt 2>&1

@@ -5,878 +5,1098 @@ Timing is on.
  PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
 (1 row)
 
-Time: 2.757 ms
+Time: 0.644 ms
  partitioned_table_size_before_indexes | unpartitioned_table_size 
 ---------------------------------------+--------------------------
  0 bytes                               | 1563 MB
 (1 row)
 
-Time: 2.698 ms
-ANALYZE
-Time: 14826.808 ms (00:14.827)
-ANALYZE
-Time: 4841.406 ms (00:04.841)
-=== [A1] Time-range query (1-hour slice) - UNINDEXED (Seq Scan) - Pass 1 ===
-                                                                                     QUERY PLAN                                                                                      
--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Aggregate  (cost=127005.93..127005.94 rows=1 width=8) (actual time=96.571..96.572 rows=1 loops=1)
-   Buffers: shared hit=1 read=1592 written=509
-   ->  Append  (cost=0.43..127002.01 rows=1568 width=0) (actual time=2.892..96.438 rows=1891 loops=1)
-         Buffers: shared hit=1 read=1592 written=509
-         Subplans Removed: 6
-         ->  Index Only Scan using audit_logs_2026_12_pkey on audit_logs_2026_12 audit_logs_1  (cost=0.43..10561.65 rows=1562 width=0) (actual time=2.891..96.338 rows=1891 loops=1)
-               Index Cond: ((created_at >= (now() - '01:00:00'::interval)) AND (created_at <= now()))
-               Heap Fetches: 0
-               Buffers: shared hit=1 read=1592 written=509
- Planning:
-   Buffers: shared hit=126
- Planning Time: 5.071 ms
- JIT:
-   Functions: 8
-   Options: Inlining false, Optimization false, Expressions true, Deforming true
-   Timing: Generation 1.796 ms, Inlining 0.000 ms, Optimization 1.525 ms, Emission 14.747 ms, Total 18.068 ms
- Execution Time: 381.283 ms
-(17 rows)
+Time: 1.108 ms
+DROP INDEX
+Time: 0.329 ms
+NOTICE:  index "bench_created_at_brin" does not exist, skipping
+DROP INDEX
+Time: 0.077 ms
+NOTICE:  index "bench_created_at_btree" does not exist, skipping
+NOTICE:  index "bench_tenant_actor_action_time" does not exist, skipping
+DROP INDEX
+Time: 0.062 ms
+NOTICE:  index "bench_chain_seq" does not exist, skipping
+NOTICE:  index "bench_authfail_full_ip_time" does not exist, skipping
+DROP INDEX
+Time: 0.054 ms
+DROP INDEX
+Time: 0.024 ms
+NOTICE:  index "bench_authfail_partial_subnet_time" does not exist, skipping
+DROP INDEX
+Time: 0.127 ms
+VACUUM
+Time: 7715.682 ms (00:07.716)
+VACUUM
+Time: 4744.124 ms (00:04.744)
+CREATE TABLE
+Time: 14.469 ms
+TRUNCATE TABLE
+Time: 2.674 ms
+CREATE FUNCTION
+Time: 9.051 ms
+BEGIN
+Time: 0.026 ms
+NOTICE:  === [A1_time_range_1h] (Forced Seq Scan) | median=32.705 ms (min=30.690 max=55.351) | root=Aggregate | hit=545 read=16086 temp_w=0 ===
+NOTICE:    Finalize Aggregate  (cost=247883.25..247883.26 rows=1 width=8) (actual time=28.371..30.370 rows=1 loops=1)
+NOTICE:      Buffers: shared hit=641 read=15990 written=96
+NOTICE:      ->  Gather  (cost=247883.03..247883.24 rows=2 width=8) (actual time=28.281..30.363 rows=3 loops=1)
+NOTICE:            Workers Planned: 2
+NOTICE:            Workers Launched: 2
+NOTICE:            Buffers: shared hit=641 read=15990 written=96
+NOTICE:            ->  Partial Aggregate  (cost=246883.03..246883.04 rows=1 width=8) (actual time=20.389..20.390 rows=1 loops=3)
+NOTICE:                  Buffers: shared hit=641 read=15990 written=96
+NOTICE:                  ->  Parallel Append  (cost=0.00..246880.97 rows=824 width=0) (actual time=2.867..20.350 rows=630 loops=3)
+NOTICE:                        Buffers: shared hit=641 read=15990 written=96
+NOTICE:                        Subplans Removed: 6
+NOTICE:                        ->  Parallel Seq Scan on audit_logs_2026_12 audit_logs_1  (cost=0.00..20528.86 rows=818 width=0) (actual time=2.867..20.313 rows=630 loops=3)
+NOTICE:                              Filter: ((created_at <= now()) AND (created_at >= (now() - '01:00:00'::interval)))
+NOTICE:                              Rows Removed by Filter: 137960
+NOTICE:                              Buffers: shared hit=641 read=15990 written=96
+NOTICE:    Settings: enable_indexscan = 'off', enable_indexonlyscan = 'off', enable_bitmapscan = 'off'
+NOTICE:    Planning:
+NOTICE:      Buffers: shared hit=1
+NOTICE:    Planning Time: 0.183 ms
+NOTICE:    JIT:
+NOTICE:      Functions: 23
+NOTICE:      Options: Inlining false, Optimization false, Expressions true, Deforming true
+NOTICE:      Timing: Generation 0.631 ms, Inlining 0.000 ms, Optimization 0.560 ms, Emission 8.509 ms, Total 9.700 ms
+NOTICE:    Execution Time: 31.335 ms
+ run_5x_warm 
+-------------
+ 
+(1 row)
 
-Time: 395.210 ms
-=== [A1b] Time-range query (1-hour slice) - UNINDEXED (Seq Scan) - Pass 2 (warm cache) ===
-                                                                                     QUERY PLAN                                                                                     
-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Aggregate  (cost=127005.93..127005.94 rows=1 width=8) (actual time=7.992..7.992 rows=1 loops=1)
-   Buffers: shared hit=1593
-   ->  Append  (cost=0.43..127002.01 rows=1568 width=0) (actual time=1.235..7.901 rows=1891 loops=1)
-         Buffers: shared hit=1593
-         Subplans Removed: 6
-         ->  Index Only Scan using audit_logs_2026_12_pkey on audit_logs_2026_12 audit_logs_1  (cost=0.43..10561.65 rows=1562 width=0) (actual time=1.234..7.816 rows=1891 loops=1)
-               Index Cond: ((created_at >= (now() - '01:00:00'::interval)) AND (created_at <= now()))
-               Heap Fetches: 0
-               Buffers: shared hit=1593
- Planning:
-   Buffers: shared hit=1
- Planning Time: 0.303 ms
- JIT:
-   Functions: 8
-   Options: Inlining false, Optimization false, Expressions true, Deforming true
-   Timing: Generation 0.335 ms, Inlining 0.000 ms, Optimization 0.347 ms, Emission 2.500 ms, Total 3.181 ms
- Execution Time: 10.041 ms
-(17 rows)
+Time: 386.704 ms
+COMMIT
+Time: 1.070 ms
+BEGIN
+Time: 0.037 ms
+NOTICE:  === [B1_exfil_burst] (Forced Seq Scan (work_mem=default)) | median=4870.538 ms (min=4387.448 max=4928.491) | root=Unique | hit=7955 read=392138 temp_w=77022 ===
+NOTICE:    Unique  (cost=564245.98..764938.41 rows=89 width=76) (actual time=4846.584..4864.003 rows=0 loops=1)
+NOTICE:      Buffers: shared hit=9075 read=391018, temp read=76907 written=77023
+NOTICE:      ->  Incremental Sort  (cost=564245.98..764937.97 rows=89 width=76) (actual time=4846.581..4864.000 rows=0 loops=1)
+NOTICE:            Sort Key: r.tenant_id, r.actor_id, r.reads_in_window DESC, r.created_at DESC, r.log_id DESC
+NOTICE:            Presorted Key: r.tenant_id, r.actor_id
+NOTICE:            Full-sort Groups: 1  Sort Method: quicksort  Average Memory: 25kB  Peak Memory: 25kB
+NOTICE:            Buffers: shared hit=9075 read=391018, temp read=76907 written=77023
+NOTICE:            ->  Merge Join  (cost=561965.42..764933.96 rows=89 width=76) (actual time=4846.565..4863.984 rows=0 loops=1)
+NOTICE:                  Merge Cond: (r.tenant_id = o.tenant_id)
+NOTICE:                  Join Filter: (r.reads_in_window > o.exfil_threshold_per_min)
+NOTICE:                  Rows Removed by Join Filter: 850
+NOTICE:                  Buffers: shared hit=9075 read=391018, temp read=76907 written=77023
+NOTICE:                  ->  Subquery Scan on r  (cost=561962.51..773256.27 rows=279 width=72) (actual time=3164.093..4863.580 rows=850 loops=1)
+NOTICE:                        Filter: (r.log_id > 4999000)
+NOTICE:                        Rows Removed by Filter: 4246927
+NOTICE:                        Buffers: shared hit=9074 read=391018, temp read=76907 written=77023
+NOTICE:                        ->  WindowAgg  (cost=561962.51..755526.30 rows=1418398 width=72) (actual time=3161.202..4743.780 rows=4247777 loops=1)
+NOTICE:                              Buffers: shared hit=9074 read=391018, temp read=76907 written=77023
+NOTICE:                              InitPlan 1 (returns $1)
+NOTICE:                                ->  Finalize Aggregate  (cost=237461.83..237461.84 rows=1 width=8) (actual time=791.067..791.254 rows=1 loops=1)
+NOTICE:                                      Buffers: shared hit=4365 read=195637
+NOTICE:                                      ->  Gather  (cost=237461.61..237461.82 rows=2 width=8) (actual time=790.689..791.205 rows=3 loops=1)
+NOTICE:                                            Workers Planned: 2
+NOTICE:                                            Workers Launched: 2
+NOTICE:                                            Buffers: shared hit=4365 read=195637
+NOTICE:                                            ->  Partial Aggregate  (cost=236461.61..236461.62 rows=1 width=8) (actual time=771.974..771.989 rows=1 loops=3)
+NOTICE:                                                  Buffers: shared hit=4365 read=195637
+NOTICE:                                                  ->  Parallel Append  (cost=0.00..236461.15 rows=186 width=8) (actual time=450.814..771.795 rows=283 loops=3)
+NOTICE:                                                        Buffers: shared hit=4365 read=195637
+NOTICE:                                                        ->  Parallel Seq Scan on audit_logs_2026_08 audit_logs_10  (cost=0.00..48863.91 rows=44 width=8) (actual time=643.764..643.824 rows=124 loops=1)
+NOTICE:                                                              Filter: ((log_id > 4999000) AND (log_id <= 5000000) AND (action_type = 'READ'::text))
+NOTICE:                                                              Rows Removed by Filter: 1033106
+NOTICE:                                                              Buffers: shared hit=608 read=40722
+NOTICE:                                                        ->  Parallel Seq Scan on audit_logs_2026_10 audit_logs_12  (cost=0.00..48863.91 rows=33 width=8) (actual time=626.557..626.588 rows=77 loops=1)
+NOTICE:                                                              Filter: ((log_id > 4999000) AND (log_id <= 5000000) AND (action_type = 'READ'::text))
+NOTICE:                                                              Rows Removed by Filter: 1033153
+NOTICE:                                                              Buffers: shared hit=462 read=40868
+NOTICE:                                                        ->  Parallel Seq Scan on audit_logs_2026_09 audit_logs_11  (cost=0.00..47286.94 rows=25 width=8) (actual time=124.505..124.511 rows=26 loops=3)
+NOTICE:                                                              Filter: ((log_id > 4999000) AND (log_id <= 5000000) AND (action_type = 'READ'::text))
+NOTICE:                                                              Rows Removed by Filter: 333274
+NOTICE:                                                              Buffers: shared hit=1050 read=38946
+NOTICE:                                                        ->  Parallel Seq Scan on audit_logs_2026_11 audit_logs_13  (cost=0.00..47286.94 rows=32 width=8) (actual time=226.781..226.795 rows=38 loops=2)
+NOTICE:                                                              Filter: ((log_id > 4999000) AND (log_id <= 5000000) AND (action_type = 'READ'::text))
+NOTICE:                                                              Rows Removed by Filter: 499912
+NOTICE:                                                              Buffers: shared hit=672 read=39324
+NOTICE:                                                        ->  Parallel Seq Scan on audit_logs_2026_07 audit_logs_9  (cost=0.00..24495.85 rows=12 width=8) (actual time=135.118..135.131 rows=34 loops=1)
+NOTICE:                                                              Filter: ((log_id > 4999000) AND (log_id <= 5000000) AND (action_type = 'READ'::text))
+NOTICE:                                                              Rows Removed by Filter: 517934
+NOTICE:                                                              Buffers: shared hit=473 read=20246
+NOTICE:                                                        ->  Parallel Seq Scan on audit_logs_2026_12 audit_logs_14  (cost=0.00..19662.67 rows=39 width=8) (actual time=82.109..82.575 rows=462 loops=1)
+NOTICE:                                                              Filter: ((log_id > 4999000) AND (log_id <= 5000000) AND (action_type = 'READ'::text))
+NOTICE:                                                              Rows Removed by Filter: 415310
+NOTICE:                                                              Buffers: shared hit=1100 read=15531
+NOTICE:                                                        ->  Parallel Seq Scan on audit_logs_default audit_logs_15  (cost=0.00..0.00 rows=1 width=8) (actual time=0.001..0.001 rows=0 loops=1)
+NOTICE:                                                              Filter: ((log_id > 4999000) AND (log_id <= 5000000) AND (action_type = 'READ'::text))
+NOTICE:                              ->  Gather Merge  (cost=324500.68..489696.50 rows=1418398 width=64) (actual time=2801.952..3360.654 rows=4247777 loops=1)
+NOTICE:                                    Workers Planned: 2
+NOTICE:                                    Params Evaluated: $1
+NOTICE:                                    Workers Launched: 2
+NOTICE:                                    Buffers: shared hit=9074 read=391018, temp read=76907 written=77023
+NOTICE:                                    ->  Sort  (cost=323500.65..324978.15 rows=591000 width=64) (actual time=1946.948..2067.498 rows=1415926 loops=3)
+NOTICE:                                          Sort Key: audit_logs.tenant_id, audit_logs.actor_id, audit_logs.created_at
+NOTICE:                                          Sort Method: external merge  Disk: 116584kB
+NOTICE:                                          Buffers: shared hit=4709 read=195381, temp read=76907 written=77023
+NOTICE:                                          Worker 0:  Sort Method: external merge  Disk: 109768kB
+NOTICE:                                          Worker 1:  Sort Method: external merge  Disk: 81296kB
+NOTICE:                                          ->  Parallel Append  (cost=0.00..244623.53 rows=591000 width=64) (actual time=285.956..961.803 rows=1415926 loops=3)
+NOTICE:                                                Buffers: shared hit=4621 read=195381
+NOTICE:                                                ->  Parallel Seq Scan on audit_logs_2026_08 audit_logs_2  (cost=0.00..49940.18 rows=143503 width=64) (actual time=0.081..273.368 rows=1033230 loops=1)
+NOTICE:                                                      Filter: ((log_id <= 5000000) AND (action_type = 'READ'::text) AND (created_at >= ($1 - '00:01:00'::interval)))
+NOTICE:                                                      Buffers: shared hit=640 read=40690
+NOTICE:                                                ->  Parallel Seq Scan on audit_logs_2026_10 audit_logs_4  (cost=0.00..49940.18 rows=126546 width=64) (actual time=0.053..375.625 rows=907566 loops=1)
+NOTICE:                                                      Filter: ((log_id <= 5000000) AND (action_type = 'READ'::text) AND (created_at >= ($1 - '00:01:00'::interval)))
+NOTICE:                                                      Rows Removed by Filter: 125664
+NOTICE:                                                      Buffers: shared hit=494 read=40836
+NOTICE:                                                ->  Parallel Seq Scan on audit_logs_2026_09 audit_logs_3  (cost=0.00..48328.50 rows=104786 width=64) (actual time=0.438..140.510 rows=249975 loops=3)
+NOTICE:                                                      Filter: ((log_id <= 5000000) AND (action_type = 'READ'::text) AND (created_at >= ($1 - '00:01:00'::interval)))
+NOTICE:                                                      Rows Removed by Filter: 83325
+NOTICE:                                                      Buffers: shared hit=1146 read=38850
+NOTICE:                                                ->  Parallel Seq Scan on audit_logs_2026_11 audit_logs_5  (cost=0.00..48328.50 rows=121312 width=64) (actual time=0.135..121.213 rows=437794 loops=2)
+NOTICE:                                                      Filter: ((log_id <= 5000000) AND (action_type = 'READ'::text) AND (created_at >= ($1 - '00:01:00'::interval)))
+NOTICE:                                                      Rows Removed by Filter: 62156
+NOTICE:                                                      Buffers: shared hit=704 read=39292
+NOTICE:                                                ->  Parallel Seq Scan on audit_logs_2026_07 audit_logs_1  (cost=0.00..25035.40 rows=37123 width=64) (actual time=0.052..116.692 rows=265770 loops=1)
+NOTICE:                                                      Filter: ((log_id <= 5000000) AND (action_type = 'READ'::text) AND (created_at >= ($1 - '00:01:00'::interval)))
+NOTICE:                                                      Rows Removed by Filter: 252198
+NOTICE:                                                      Buffers: shared hit=505 read=20214
+NOTICE:                                                ->  Parallel Seq Scan on audit_logs_2026_12 audit_logs_6  (cost=0.00..20095.77 rows=57729 width=64) (actual time=0.026..120.554 rows=415697 loops=1)
+NOTICE:                                                      Filter: ((log_id <= 5000000) AND (action_type = 'READ'::text) AND (created_at >= ($1 - '00:01:00'::interval)))
+NOTICE:                                                      Rows Removed by Filter: 75
+NOTICE:                                                      Buffers: shared hit=1132 read=15499
+NOTICE:                                                ->  Parallel Seq Scan on audit_logs_default audit_logs_7  (cost=0.00..0.00 rows=1 width=64) (actual time=0.003..0.003 rows=0 loops=1)
+NOTICE:                                                      Filter: ((log_id <= 5000000) AND (action_type = 'READ'::text) AND (created_at >= ($1 - '00:01:00'::interval)))
+NOTICE:                  ->  Sort  (cost=2.91..3.04 rows=50 width=20) (actual time=0.095..0.170 rows=841 loops=1)
+NOTICE:                        Sort Key: o.tenant_id
+NOTICE:                        Sort Method: quicksort  Memory: 27kB
+NOTICE:                        Buffers: shared hit=1
+NOTICE:                        ->  Seq Scan on organizations o  (cost=0.00..1.50 rows=50 width=20) (actual time=0.042..0.045 rows=50 loops=1)
+NOTICE:                              Buffers: shared hit=1
+NOTICE:    Settings: enable_indexscan = 'off', enable_indexonlyscan = 'off', enable_bitmapscan = 'off'
+NOTICE:    Planning:
+NOTICE:      Buffers: shared hit=176
+NOTICE:    Planning Time: 1.761 ms
+NOTICE:    JIT:
+NOTICE:      Functions: 195
+NOTICE:      Options: Inlining true, Optimization true, Expressions true, Deforming true
+NOTICE:      Timing: Generation 12.045 ms, Inlining 250.517 ms, Optimization 760.705 ms, Emission 474.022 ms, Total 1497.290 ms
+NOTICE:    Execution Time: 4877.654 ms
+ run_5x_warm 
+-------------
+ 
+(1 row)
 
-Time: 10.783 ms
-=== [B1] Real EXFIL_BURST (queries.py) - UNINDEXED ===
-                                                                                                 QUERY PLAN                                                                                                 
-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Unique  (cost=329679.11..528630.39 rows=46 width=76) (actual time=10301.335..10379.708 rows=0 loops=1)
-   Buffers: shared hit=137 read=199964, temp read=76907 written=77023
-   ->  Incremental Sort  (cost=329679.11..528630.16 rows=46 width=76) (actual time=10301.331..10379.701 rows=0 loops=1)
-         Sort Key: r.tenant_id, r.actor_id, r.reads_in_window DESC, r.created_at DESC, r.log_id DESC
-         Presorted Key: r.tenant_id, r.actor_id
-         Full-sort Groups: 1  Sort Method: quicksort  Average Memory: 25kB  Peak Memory: 25kB
-         Buffers: shared hit=137 read=199964, temp read=76907 written=77023
-         ->  Merge Join  (cost=325258.01..528628.09 rows=46 width=76) (actual time=10301.301..10379.671 rows=0 loops=1)
-               Merge Cond: (r.tenant_id = o.tenant_id)
-               Join Filter: (r.reads_in_window > o.exfil_threshold_per_min)
-               Rows Removed by Join Filter: 850
-               Buffers: shared hit=137 read=199964, temp read=76907 written=77023
-               ->  Subquery Scan on r  (cost=325255.10..536044.61 rows=142 width=72) (actual time=8314.496..10378.358 rows=850 loops=1)
-                     Filter: (r.log_id > 4999000)
-                     Rows Removed by Filter: 4246927
-                     Buffers: shared hit=136 read=199964, temp read=76907 written=77023
-                     ->  WindowAgg  (cost=325255.10..518356.95 rows=1415013 width=72) (actual time=8311.328..10234.626 rows=4247777 loops=1)
-                           Buffers: shared hit=136 read=199964, temp read=76907 written=77023
-                           InitPlan 1 (returns $0)
-                             ->  Aggregate  (cost=959.23..959.24 rows=1 width=8) (actual time=2.147..2.180 rows=1 loops=1)
-                                   Buffers: shared hit=29 read=39
-                                   ->  Append  (cost=0.42..958.13 rows=442 width=8) (actual time=0.354..2.138 rows=850 loops=1)
-                                         Buffers: shared hit=29 read=39
-                                         ->  Index Scan using audit_logs_2026_07_pkey on audit_logs_2026_07 audit_logs_9  (cost=0.42..99.97 rows=27 width=8) (actual time=0.353..0.418 rows=34 loops=1)
-                                               Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
-                                               Filter: (action_type = 'READ'::text)
-                                               Rows Removed by Filter: 30
-                                               Buffers: shared hit=7 read=3
-                                         ->  Index Scan using audit_logs_2026_08_pkey on audit_logs_2026_08 audit_logs_10  (cost=0.42..205.67 rows=111 width=8) (actual time=0.022..0.082 rows=124 loops=1)
-                                               Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
-                                               Filter: (action_type = 'READ'::text)
-                                               Buffers: shared hit=6 read=3
-                                         ->  Index Scan using audit_logs_2026_09_pkey on audit_logs_2026_09 audit_logs_11  (cost=0.42..178.52 rows=72 width=8) (actual time=0.308..0.331 rows=77 loops=1)
-                                               Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
-                                               Filter: (action_type = 'READ'::text)
-                                               Rows Removed by Filter: 15
-                                               Buffers: shared hit=4 read=3
-                                         ->  Index Scan using audit_logs_2026_10_pkey on audit_logs_2026_10 audit_logs_12  (cost=0.42..166.12 rows=78 width=8) (actual time=0.327..0.363 rows=77 loops=1)
-                                               Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
-                                               Filter: (action_type = 'READ'::text)
-                                               Rows Removed by Filter: 16
-                                               Buffers: shared hit=3 read=4
-                                         ->  Index Scan using audit_logs_2026_11_pkey on audit_logs_2026_11 audit_logs_13  (cost=0.42..151.94 rows=71 width=8) (actual time=0.169..0.228 rows=76 loops=1)
-                                               Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
-                                               Filter: (action_type = 'READ'::text)
-                                               Rows Removed by Filter: 14
-                                               Buffers: shared hit=4 read=3
-                                         ->  Index Scan using audit_logs_2026_12_pkey on audit_logs_2026_12 audit_logs_14  (cost=0.42..153.71 rows=82 width=8) (actual time=0.030..0.658 rows=462 loops=1)
-                                               Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
-                                               Filter: (action_type = 'READ'::text)
-                                               Rows Removed by Filter: 75
-                                               Buffers: shared hit=5 read=23
-                                         ->  Seq Scan on audit_logs_default audit_logs_15  (cost=0.00..0.00 rows=1 width=8) (actual time=0.007..0.007 rows=0 loops=1)
-                                               Filter: ((log_id > 4999000) AND (log_id <= 5000000) AND (action_type = 'READ'::text))
-                           ->  Gather Merge  (cost=324295.86..489097.44 rows=1415013 width=64) (actual time=7776.696..8585.599 rows=4247777 loops=1)
-                                 Workers Planned: 2
-                                 Params Evaluated: $0
-                                 Workers Launched: 2
-                                 Buffers: shared hit=136 read=199964, temp read=76907 written=77023
-                                 ->  Sort  (cost=323295.83..324769.81 rows=589590 width=64) (actual time=7543.574..7721.445 rows=1415926 loops=3)
-                                       Sort Key: audit_logs.tenant_id, audit_logs.actor_id, audit_logs.created_at
-                                       Sort Method: external merge  Disk: 103920kB
-                                       Buffers: shared hit=107 read=199925, temp read=76907 written=77023
-                                       Worker 0:  Sort Method: external merge  Disk: 90248kB
-                                       Worker 1:  Sort Method: external merge  Disk: 113480kB
-                                       ->  Parallel Append  (cost=0.00..244616.54 rows=589590 width=64) (actual time=502.725..5522.117 rows=1415926 loops=3)
-                                             Buffers: shared hit=77 read=199925
-                                             ->  Parallel Seq Scan on audit_logs_2026_08 audit_logs_2  (cost=0.00..49940.18 rows=143503 width=64) (actual time=0.070..2002.707 rows=1033230 loops=1)
-                                                   Filter: ((log_id <= 5000000) AND (action_type = 'READ'::text) AND (created_at >= ($0 - '00:01:00'::interval)))
-                                                   Buffers: shared hit=6 read=41324
-                                             ->  Parallel Seq Scan on audit_logs_2026_10 audit_logs_4  (cost=0.00..49936.76 rows=125779 width=64) (actual time=0.159..2629.873 rows=907102 loops=1)
-                                                   Filter: ((log_id <= 5000000) AND (action_type = 'READ'::text) AND (created_at >= ($0 - '00:01:00'::interval)))
-                                                   Rows Removed by Filter: 126070
-                                                   Buffers: shared hit=4 read=41323
-                                             ->  Parallel Seq Scan on audit_logs_2026_09 audit_logs_3  (cost=0.00..48328.50 rows=103925 width=64) (actual time=6.668..1232.564 rows=249975 loops=3)
-                                                   Filter: ((log_id <= 5000000) AND (action_type = 'READ'::text) AND (created_at >= ($0 - '00:01:00'::interval)))
-                                                   Rows Removed by Filter: 83325
-                                                   Buffers: shared hit=4 read=39992
-                                             ->  Parallel Seq Scan on audit_logs_2026_11 audit_logs_5  (cost=0.00..48328.50 rows=121488 width=64) (actual time=1.341..1803.307 rows=437998 loops=2)
-                                                   Filter: ((log_id <= 5000000) AND (action_type = 'READ'::text) AND (created_at >= ($0 - '00:01:00'::interval)))
-                                                   Rows Removed by Filter: 61952
-                                                   Buffers: shared hit=36 read=39960
-                                             ->  Parallel Seq Scan on audit_logs_2026_07 audit_logs_1  (cost=0.00..25077.65 rows=37268 width=64) (actual time=0.089..2123.375 rows=266640 loops=1)
-                                                   Filter: ((log_id <= 5000000) AND (action_type = 'READ'::text) AND (created_at >= ($0 - '00:01:00'::interval)))
-                                                   Rows Removed by Filter: 252198
-                                                   Buffers: shared hit=4 read=20750
-                                             ->  Parallel Seq Scan on audit_logs_2026_12 audit_logs_6  (cost=0.00..20057.00 rows=57626 width=64) (actual time=0.039..644.936 rows=414885 loops=1)
-                                                   Filter: ((log_id <= 5000000) AND (action_type = 'READ'::text) AND (created_at >= ($0 - '00:01:00'::interval)))
-                                                   Rows Removed by Filter: 75
-                                                   Buffers: shared hit=23 read=16576
-                                             ->  Parallel Seq Scan on audit_logs_default audit_logs_7  (cost=0.00..0.00 rows=1 width=64) (actual time=0.001..0.001 rows=0 loops=1)
-                                                   Filter: ((log_id <= 5000000) AND (action_type = 'READ'::text) AND (created_at >= ($0 - '00:01:00'::interval)))
-               ->  Sort  (cost=2.91..3.04 rows=50 width=20) (actual time=0.180..0.374 rows=841 loops=1)
-                     Sort Key: o.tenant_id
-                     Sort Method: quicksort  Memory: 27kB
-                     Buffers: shared hit=1
-                     ->  Seq Scan on organizations o  (cost=0.00..1.50 rows=50 width=20) (actual time=0.071..0.074 rows=50 loops=1)
-                           Buffers: shared hit=1
- Planning:
-   Buffers: shared hit=456 read=25
- Planning Time: 7.674 ms
- JIT:
-   Functions: 229
-   Options: Inlining true, Optimization true, Expressions true, Deforming true
-   Timing: Generation 8.309 ms, Inlining 282.692 ms, Optimization 770.994 ms, Emission 554.084 ms, Total 1616.079 ms
- Execution Time: 10397.977 ms
-(106 rows)
+Time: 33995.866 ms (00:33.996)
+COMMIT
+Time: 1.287 ms
+BEGIN
+Time: 0.035 ms
+NOTICE:  === [C1_brute_force_ip] (Forced Seq Scan) | median=2923.557 ms (min=2340.263 max=3079.580) | root=Unique | hit=60199 read=1128873 temp_w=0 ===
+NOTICE:    Unique  (cost=1165872.09..10687491.60 rows=22 width=88) (actual time=2571.637..2571.778 rows=0 loops=1)
+NOTICE:      Buffers: shared hit=63431 read=1125641
+NOTICE:      ->  Incremental Sort  (cost=1165872.09..10687491.54 rows=22 width=88) (actual time=2571.636..2571.777 rows=0 loops=1)
+NOTICE:            Sort Key: (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END), (count(*)) DESC, n.created_at DESC, n.log_id DESC
+NOTICE:            Presorted Key: (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)
+NOTICE:            Full-sort Groups: 1  Sort Method: quicksort  Average Memory: 25kB  Peak Memory: 25kB
+NOTICE:            Buffers: shared hit=63431 read=1125641
+NOTICE:            ->  Nested Loop  (cost=712461.68..10687490.55 rows=22 width=88) (actual time=2571.608..2571.749 rows=0 loops=1)
+NOTICE:                  Buffers: shared hit=63431 read=1125641
+NOTICE:                  ->  Gather Merge  (cost=237460.49..237463.05 rows=22 width=24) (actual time=603.739..603.939 rows=40 loops=1)
+NOTICE:                        Workers Planned: 2
+NOTICE:                        Workers Launched: 2
+NOTICE:                        Buffers: shared hit=7479 read=192597
+NOTICE:                        ->  Sort  (cost=236460.46..236460.49 rows=11 width=24) (actual time=582.833..582.846 rows=13 loops=3)
+NOTICE:                              Sort Key: ((CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet)
+NOTICE:                              Sort Method: quicksort  Memory: 26kB
+NOTICE:                              Buffers: shared hit=7479 read=192597
+NOTICE:                              Worker 0:  Sort Method: quicksort  Memory: 25kB
+NOTICE:                              Worker 1:  Sort Method: quicksort  Memory: 25kB
+NOTICE:                              ->  Result  (cost=0.00..236460.27 rows=11 width=24) (actual time=457.024..582.747 rows=13 loops=3)
+NOTICE:                                    Buffers: shared hit=7405 read=192597
+NOTICE:                                    ->  Parallel Append  (cost=0.00..236460.27 rows=11 width=24) (actual time=456.995..582.709 rows=13 loops=3)
+NOTICE:                                          Buffers: shared hit=7405 read=192597
+NOTICE:                                          ->  Parallel Seq Scan on audit_logs_2026_08 n_2  (cost=0.00..48863.91 rows=1 width=23) (actual time=403.004..403.004 rows=0 loops=1)
+NOTICE:                                                Filter: ((log_id > 4999000) AND (log_id <= 5000000) AND (action_type = 'AUTH_FAIL'::text))
+NOTICE:                                                Rows Removed by Filter: 1033230
+NOTICE:                                                Buffers: shared hit=864 read=40466
+NOTICE:                                          ->  Parallel Seq Scan on audit_logs_2026_10 n_4  (cost=0.00..48863.91 rows=2 width=23) (actual time=268.541..268.553 rows=8 loops=1)
+NOTICE:                                                Filter: ((log_id > 4999000) AND (log_id <= 5000000) AND (action_type = 'AUTH_FAIL'::text))
+NOTICE:                                                Rows Removed by Filter: 1033222
+NOTICE:                                                Buffers: shared hit=910 read=40420
+NOTICE:                                          ->  Parallel Seq Scan on audit_logs_2026_09 n_3  (cost=0.00..47286.94 rows=2 width=23) (actual time=235.728..235.736 rows=4 loops=1)
+NOTICE:                                                Filter: ((log_id > 4999000) AND (log_id <= 5000000) AND (action_type = 'AUTH_FAIL'::text))
+NOTICE:                                                Rows Removed by Filter: 999896
+NOTICE:                                                Buffers: shared hit=1626 read=38370
+NOTICE:                                          ->  Parallel Seq Scan on audit_logs_2026_11 n_5  (cost=0.00..47286.94 rows=1 width=23) (actual time=78.711..78.711 rows=0 loops=3)
+NOTICE:                                                Filter: ((log_id > 4999000) AND (log_id <= 5000000) AND (action_type = 'AUTH_FAIL'::text))
+NOTICE:                                                Rows Removed by Filter: 333300
+NOTICE:                                                Buffers: shared hit=1344 read=38652
+NOTICE:                                          ->  Parallel Seq Scan on audit_logs_2026_07 n_1  (cost=0.00..24495.85 rows=3 width=23) (actual time=37.592..37.594 rows=4 loops=2)
+NOTICE:                                                Filter: ((log_id > 4999000) AND (log_id <= 5000000) AND (action_type = 'AUTH_FAIL'::text))
+NOTICE:                                                Rows Removed by Filter: 258980
+NOTICE:                                                Buffers: shared hit=1049 read=19670
+NOTICE:                                          ->  Parallel Seq Scan on audit_logs_2026_12 n_6  (cost=0.00..19662.67 rows=1 width=23) (actual time=529.236..529.464 rows=20 loops=1)
+NOTICE:                                                Filter: ((log_id > 4999000) AND (log_id <= 5000000) AND (action_type = 'AUTH_FAIL'::text))
+NOTICE:                                                Rows Removed by Filter: 415752
+NOTICE:                                                Buffers: shared hit=1612 read=15019
+NOTICE:                                          ->  Parallel Seq Scan on audit_logs_default n_7  (cost=0.00..0.00 rows=1 width=48) (actual time=0.001..0.001 rows=0 loops=1)
+NOTICE:                                                Filter: ((log_id > 4999000) AND (log_id <= 5000000) AND (action_type = 'AUTH_FAIL'::text))
+NOTICE:                  ->  Aggregate  (cost=475001.20..475001.21 rows=1 width=8) (actual time=49.194..49.194 rows=0 loops=40)
+NOTICE:                        Filter: (count(*) >= 10)
+NOTICE:                        Rows Removed by Filter: 1
+NOTICE:                        Buffers: shared hit=55952 read=933044
+NOTICE:                        ->  Append  (cost=0.00..475001.17 rows=10 width=0) (actual time=49.182..49.191 rows=1 loops=40)
+NOTICE:                              Buffers: shared hit=55952 read=933044
+NOTICE:                              ->  Seq Scan on audit_logs_2026_07 h_1  (cost=0.00..49207.24 rows=2 width=0) (actual time=37.821..37.822 rows=1 loops=8)
+NOTICE:                                    Filter: ((log_id <= 5000000) AND (created_at <= n.created_at) AND (action_type = 'AUTH_FAIL'::text) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND ((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet))
+NOTICE:                                    Rows Removed by Filter: 517967
+NOTICE:                                    Buffers: shared hit=8904 read=156848
+NOTICE:                              ->  Seq Scan on audit_logs_2026_08 h_2  (cost=0.00..98157.21 rows=1 width=0) (never executed)
+ run_5x_warm 
+-------------
+ 
+(1 row)
 
-Time: 10425.565 ms (00:10.426)
-=== [C1] Real BRUTE_FORCE_IP (queries.py) - FULL INDEX vs PARTIAL baseline (UNINDEXED) ===
-                                                                                                                                                                                                                                     QUERY PLAN                                                                                                                                                                                                                                     
-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Unique  (cost=358705.00..4195767.28 rows=23 width=88) (actual time=2310.096..2310.377 rows=0 loops=1)
-   Buffers: shared hit=85248 read=11198 written=8800
-   ->  Incremental Sort  (cost=358705.00..4195767.22 rows=23 width=88) (actual time=2310.091..2310.370 rows=0 loops=1)
-         Sort Key: (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END), (count(*)) DESC, n.created_at DESC, n.log_id DESC
-         Presorted Key: (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)
-         Full-sort Groups: 1  Sort Method: quicksort  Average Memory: 25kB  Peak Memory: 25kB
-         Buffers: shared hit=85248 read=11198 written=8800
-         ->  Nested Loop  (cost=184293.12..4195766.18 rows=23 width=88) (actual time=2310.048..2310.326 rows=0 loops=1)
-               Buffers: shared hit=85248 read=11198 written=8800
-               ->  Gather Merge  (cost=1953.62..1956.30 rows=23 width=24) (actual time=697.760..698.223 rows=40 loops=1)
-                     Workers Planned: 2
-                     Workers Launched: 2
-                     Buffers: shared hit=92
-                     ->  Sort  (cost=953.59..953.63 rows=13 width=24) (actual time=446.668..446.705 rows=13 loops=3)
-                           Sort Key: ((CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet)
-                           Sort Method: quicksort  Memory: 25kB
-                           Buffers: shared hit=92
-                           Worker 0:  Sort Method: quicksort  Memory: 25kB
-                           Worker 1:  Sort Method: quicksort  Memory: 26kB
-                           ->  Result  (cost=0.42..953.35 rows=13 width=24) (actual time=446.237..446.541 rows=13 loops=3)
-                                 Buffers: shared hit=76
-                                 ->  Parallel Append  (cost=0.42..953.35 rows=13 width=24) (actual time=446.228..446.529 rows=13 loops=3)
-                                       Buffers: shared hit=76
-                                       ->  Parallel Index Scan using audit_logs_2026_08_pkey on audit_logs_2026_08 n_2  (cost=0.42..205.10 rows=1 width=23) (actual time=315.268..315.268 rows=0 loops=1)
-                                             Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
-                                             Filter: (action_type = 'AUTH_FAIL'::text)
-                                             Rows Removed by Filter: 124
-                                             Buffers: shared hit=13
-                                       ->  Parallel Index Scan using audit_logs_2026_09_pkey on audit_logs_2026_09 n_3  (cost=0.42..178.03 rows=4 width=23) (actual time=163.422..163.430 rows=2 loops=2)
-                                             Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
-                                             Filter: (action_type = 'AUTH_FAIL'::text)
-                                             Rows Removed by Filter: 44
-                                             Buffers: shared hit=11
-                                       ->  Parallel Index Scan using audit_logs_2026_10_pkey on audit_logs_2026_10 n_4  (cost=0.42..165.66 rows=4 width=23) (actual time=0.127..0.153 rows=8 loops=1)
-                                             Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
-                                             Filter: (action_type = 'AUTH_FAIL'::text)
-                                             Rows Removed by Filter: 85
-                                             Buffers: shared hit=8
-                                       ->  Parallel Index Scan using audit_logs_2026_11_pkey on audit_logs_2026_11 n_5  (cost=0.42..151.52 rows=1 width=23) (actual time=0.068..0.068 rows=0 loops=1)
-                                             Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
-                                             Filter: (action_type = 'AUTH_FAIL'::text)
-                                             Rows Removed by Filter: 90
-                                             Buffers: shared hit=8
-                                       ->  Parallel Index Scan using audit_logs_2026_12_pkey on audit_logs_2026_12 n_6  (cost=0.42..153.28 rows=1 width=23) (actual time=0.580..0.692 rows=20 loops=1)
-                                             Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
-                                             Filter: (action_type = 'AUTH_FAIL'::text)
-                                             Rows Removed by Filter: 517
-                                             Buffers: shared hit=29
-                                       ->  Parallel Index Scan using audit_logs_2026_07_pkey on audit_logs_2026_07 n_1  (cost=0.42..99.70 rows=4 width=23) (actual time=348.218..348.227 rows=4 loops=2)
-                                             Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
-                                             Filter: (action_type = 'AUTH_FAIL'::text)
-                                             Rows Removed by Filter: 28
-                                             Buffers: shared hit=7
-                                       ->  Parallel Seq Scan on audit_logs_default n_7  (cost=0.00..0.00 rows=1 width=48) (actual time=0.001..0.001 rows=0 loops=1)
-                                             Filter: ((log_id > 4999000) AND (log_id <= 5000000) AND (action_type = 'AUTH_FAIL'::text))
-               ->  Aggregate  (cost=182339.50..182339.52 rows=1 width=8) (actual time=40.300..40.300 rows=0 loops=40)
-                     Filter: (count(*) >= 10)
-                     Rows Removed by Filter: 1
-                     Buffers: shared hit=85156 read=11198 written=8800
-                     ->  Append  (cost=0.42..182339.48 rows=10 width=0) (actual time=40.282..40.291 rows=1 loops=40)
-                           Buffers: shared hit=85156 read=11198 written=8800
-                           ->  Index Scan using audit_logs_2026_07_pkey on audit_logs_2026_07 h_1  (cost=0.42..18924.32 rows=2 width=0) (actual time=43.717..43.717 rows=1 loops=8)
-                                 Index Cond: ((log_id <= 5000000) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND (created_at <= n.created_at))
-                                 Filter: ((action_type = 'AUTH_FAIL'::text) AND ((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet))
-                                 Rows Removed by Filter: 57
-                                 Buffers: shared hit=14267 read=2117 written=1856
-                           ->  Index Scan using audit_logs_2026_08_pkey on audit_logs_2026_08 h_2  (cost=0.43..37676.55 rows=1 width=0) (never executed)
-                                 Index Cond: ((log_id <= 5000000) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND (created_at <= n.created_at))
-                                 Filter: ((action_type = 'AUTH_FAIL'::text) AND ((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet))
-                           ->  Index Scan using audit_logs_2026_09_pkey on audit_logs_2026_09 h_3  (cost=0.43..36461.86 rows=2 width=0) (actual time=98.126..98.127 rows=1 loops=4)
-                                 Index Cond: ((log_id <= 5000000) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND (created_at <= n.created_at))
-                                 Filter: ((action_type = 'AUTH_FAIL'::text) AND ((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet))
-                                 Rows Removed by Filter: 57
-                                 Buffers: shared hit=11665 read=3899 written=3482
-                           ->  Index Scan using audit_logs_2026_10_pkey on audit_logs_2026_10 h_4  (cost=0.43..37675.91 rows=2 width=0) (actual time=76.872..76.873 rows=1 loops=8)
-                                 Index Cond: ((log_id <= 5000000) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND (created_at <= n.created_at))
-                                 Filter: ((action_type = 'AUTH_FAIL'::text) AND ((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet))
-                                 Rows Removed by Filter: 57
-                                 Buffers: shared hit=28056 read=4096 written=2568
-                           ->  Index Scan using audit_logs_2026_11_pkey on audit_logs_2026_11 h_5  (cost=0.43..36461.86 rows=1 width=0) (never executed)
-                                 Index Cond: ((log_id <= 5000000) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND (created_at <= n.created_at))
-                                 Filter: ((action_type = 'AUTH_FAIL'::text) AND ((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet))
-                           ->  Index Scan using audit_logs_2026_12_pkey on audit_logs_2026_12 h_6  (cost=0.42..15138.93 rows=1 width=0) (actual time=12.682..12.696 rows=1 loops=20)
-                                 Index Cond: ((log_id <= 5000000) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND (created_at <= n.created_at))
-                                 Filter: ((action_type = 'AUTH_FAIL'::text) AND ((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet))
-                                 Rows Removed by Filter: 264
-                                 Buffers: shared hit=31168 read=1086 written=894
-                           ->  Seq Scan on audit_logs_default h_7  (cost=0.00..0.00 rows=1 width=0) (never executed)
-                                 Filter: ((log_id <= 5000000) AND (created_at <= n.created_at) AND (action_type = 'AUTH_FAIL'::text) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND ((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet))
- Planning:
-   Buffers: shared hit=164
- Planning Time: 4.372 ms
- JIT:
-   Functions: 176
-   Options: Inlining true, Optimization true, Expressions true, Deforming true
-   Timing: Generation 31.233 ms, Inlining 369.755 ms, Optimization 636.980 ms, Emission 330.499 ms, Total 1368.467 ms
- Execution Time: 2338.913 ms
-(97 rows)
+Time: 20718.311 ms (00:20.718)
+NOTICE:                                    Filter: ((log_id <= 5000000) AND (created_at <= n.created_at) AND (action_type = 'AUTH_FAIL'::text) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND ((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet))
+NOTICE:                              ->  Seq Scan on audit_logs_2026_09 h_3  (cost=0.00..94990.50 rows=2 width=0) (actual time=95.068..95.070 rows=1 loops=4)
+NOTICE:                                    Filter: ((log_id <= 5000000) AND (created_at <= n.created_at) AND (action_type = 'AUTH_FAIL'::text) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND ((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet))
+NOTICE:                                    Rows Removed by Filter: 999899
+NOTICE:                                    Buffers: shared hit=6632 read=153352
+NOTICE:                              ->  Seq Scan on audit_logs_2026_10 h_4  (cost=0.00..98157.21 rows=2 width=0) (actual time=83.318..83.322 rows=1 loops=8)
+NOTICE:                                    Filter: ((log_id <= 5000000) AND (created_at <= n.created_at) AND (action_type = 'AUTH_FAIL'::text) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND ((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet))
+NOTICE:                                    Rows Removed by Filter: 1033229
+NOTICE:                                    Buffers: shared hit=7536 read=323104
+NOTICE:                              ->  Seq Scan on audit_logs_2026_11 h_5  (cost=0.00..94990.50 rows=1 width=0) (never executed)
+NOTICE:                                    Filter: ((log_id <= 5000000) AND (created_at <= n.created_at) AND (action_type = 'AUTH_FAIL'::text) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND ((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet))
+NOTICE:                              ->  Seq Scan on audit_logs_2026_12 h_6  (cost=0.00..39498.46 rows=1 width=0) (actual time=30.885..30.900 rows=1 loops=20)
+NOTICE:                                    Filter: ((log_id <= 5000000) AND (created_at <= n.created_at) AND (action_type = 'AUTH_FAIL'::text) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND ((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet))
+NOTICE:                                    Rows Removed by Filter: 415771
+NOTICE:                                    Buffers: shared hit=32880 read=299740
+NOTICE:                              ->  Seq Scan on audit_logs_default h_7  (cost=0.00..0.00 rows=1 width=0) (never executed)
+NOTICE:                                    Filter: ((log_id <= 5000000) AND (created_at <= n.created_at) AND (action_type = 'AUTH_FAIL'::text) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND ((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet))
+NOTICE:    Settings: enable_indexscan = 'off', enable_indexonlyscan = 'off', enable_bitmapscan = 'off'
+NOTICE:    Planning:
+NOTICE:      Buffers: shared hit=74
+NOTICE:    Planning Time: 1.054 ms
+NOTICE:    JIT:
+NOTICE:      Functions: 116
+NOTICE:      Options: Inlining true, Optimization true, Expressions true, Deforming true
+NOTICE:      Timing: Generation 13.328 ms, Inlining 107.806 ms, Optimization 347.524 ms, Emission 384.750 ms, Total 853.408 ms
+NOTICE:    Execution Time: 2581.620 ms
+COMMIT
+Time: 1.204 ms
+BEGIN
+Time: 0.043 ms
+NOTICE:  === [C1b_cred_stuffing] (Forced Seq Scan) | median=2941.933 ms (min=2352.295 max=3188.861) | root=Unique | hit=82631 read=1106441 temp_w=0 ===
+NOTICE:    Unique  (cost=1148028.33..3655178.97 rows=7 width=88) (actual time=2868.740..2868.849 rows=0 loops=1)
+NOTICE:      Buffers: shared hit=85863 read=1103209
+NOTICE:      ->  Incremental Sort  (cost=1148028.33..3655178.95 rows=7 width=88) (actual time=2868.740..2868.848 rows=0 loops=1)
+NOTICE:            Sort Key: (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END), (count(DISTINCT h.target_resource)) DESC, n.created_at DESC, n.log_id DESC
+NOTICE:            Presorted Key: (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)
+NOTICE:            Full-sort Groups: 1  Sort Method: quicksort  Average Memory: 25kB  Peak Memory: 25kB
+NOTICE:            Buffers: shared hit=85863 read=1103209
+NOTICE:            ->  Nested Loop  (cost=730169.94..3655178.64 rows=7 width=88) (actual time=2868.724..2868.832 rows=0 loops=1)
+NOTICE:                  Buffers: shared hit=85863 read=1103209
+NOTICE:                  ->  Gather Merge  (cost=242668.69..242669.52 rows=7 width=27) (actual time=676.804..676.980 rows=40 loops=1)
+NOTICE:                        Workers Planned: 2
+NOTICE:                        Workers Launched: 2
+NOTICE:                        Buffers: shared hit=10327 read=189749
+NOTICE:                        ->  Sort  (cost=241668.67..241668.68 rows=7 width=27) (actual time=658.931..658.941 rows=13 loops=3)
+NOTICE:                              Sort Key: ((CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet)
+NOTICE:                              Sort Method: quicksort  Memory: 26kB
+NOTICE:                              Buffers: shared hit=10327 read=189749
+NOTICE:                              Worker 0:  Sort Method: quicksort  Memory: 25kB
+NOTICE:                              Worker 1:  Sort Method: quicksort  Memory: 25kB
+NOTICE:                              ->  Result  (cost=0.00..241668.57 rows=7 width=27) (actual time=555.452..658.853 rows=13 loops=3)
+NOTICE:                                    Buffers: shared hit=10253 read=189749
+NOTICE:                                    ->  Parallel Append  (cost=0.00..241668.57 rows=7 width=27) (actual time=555.440..658.830 rows=13 loops=3)
+NOTICE:                                          Buffers: shared hit=10253 read=189749
+NOTICE:                                          ->  Parallel Seq Scan on audit_logs_2026_08 n_2  (cost=0.00..49940.18 rows=1 width=23) (actual time=452.939..452.939 rows=0 loops=1)
+NOTICE:                                                Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (log_id > 4999000) AND (log_id <= 5000000) AND (action_type = 'AUTH_FAIL'::text))
+NOTICE:                                                Rows Removed by Filter: 1033230
+NOTICE:                                                Buffers: shared hit=1088 read=40242
+NOTICE:                                          ->  Parallel Seq Scan on audit_logs_2026_10 n_4  (cost=0.00..49940.18 rows=1 width=23) (actual time=358.075..358.087 rows=8 loops=1)
+NOTICE:                                                Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (log_id > 4999000) AND (log_id <= 5000000) AND (action_type = 'AUTH_FAIL'::text))
+NOTICE:                                                Rows Removed by Filter: 1033222
+NOTICE:                                                Buffers: shared hit=1358 read=39972
+NOTICE:                                          ->  Parallel Seq Scan on audit_logs_2026_09 n_3  (cost=0.00..48328.50 rows=1 width=23) (actual time=181.354..181.363 rows=4 loops=1)
+NOTICE:                                                Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (log_id > 4999000) AND (log_id <= 5000000) AND (action_type = 'AUTH_FAIL'::text))
+NOTICE:                                                Rows Removed by Filter: 999896
+NOTICE:                                                Buffers: shared hit=2074 read=37922
+NOTICE:                                          ->  Parallel Seq Scan on audit_logs_2026_11 n_5  (cost=0.00..48328.50 rows=1 width=23) (actual time=74.029..74.029 rows=0 loops=3)
+NOTICE:                                                Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (log_id > 4999000) AND (log_id <= 5000000) AND (action_type = 'AUTH_FAIL'::text))
+NOTICE:                                                Rows Removed by Filter: 333300
+NOTICE:                                                Buffers: shared hit=2016 read=37980
+NOTICE:                                          ->  Parallel Seq Scan on audit_logs_2026_07 n_1  (cost=0.00..25035.40 rows=1 width=23) (actual time=52.052..52.053 rows=4 loops=2)
+NOTICE:                                                Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (log_id > 4999000) AND (log_id <= 5000000) AND (action_type = 'AUTH_FAIL'::text))
+NOTICE:                                                Rows Removed by Filter: 258980
+NOTICE:                                                Buffers: shared hit=1625 read=19094
+NOTICE:                                          ->  Parallel Seq Scan on audit_logs_2026_12 n_6  (cost=0.00..20095.77 rows=1 width=23) (actual time=657.754..657.847 rows=20 loops=1)
+NOTICE:                                                Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (log_id > 4999000) AND (log_id <= 5000000) AND (action_type = 'AUTH_FAIL'::text))
+NOTICE:                                                Rows Removed by Filter: 415752
+NOTICE:                                                Buffers: shared hit=2092 read=14539
+NOTICE:                                          ->  Parallel Seq Scan on audit_logs_default n_7  (cost=0.00..0.00 rows=1 width=48) (actual time=0.001..0.001 rows=0 loops=1)
+NOTICE:                                                Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (log_id > 4999000) AND (log_id <= 5000000) AND (action_type = 'AUTH_FAIL'::text))
+NOTICE:                  ->  Aggregate  (cost=487501.25..487501.26 rows=1 width=8) (actual time=54.794..54.794 rows=0 loops=40)
+NOTICE:                        Filter: (count(DISTINCT h.target_resource) >= 5)
+NOTICE:                        Rows Removed by Filter: 1
+NOTICE:                        Buffers: shared hit=75536 read=913460
+NOTICE:                        ->  Sort  (cost=487501.21..487501.23 rows=7 width=14) (actual time=54.790..54.790 rows=1 loops=40)
+NOTICE:                              Sort Key: h.target_resource
+NOTICE:                              Sort Method: quicksort  Memory: 25kB
+NOTICE:                              Buffers: shared hit=75536 read=913460
+NOTICE:                              ->  Append  (cost=0.00..487501.11 rows=7 width=14) (actual time=54.768..54.778 rows=1 loops=40)
+NOTICE:                                    Buffers: shared hit=75536 read=913460
+NOTICE:                                    ->  Seq Scan on audit_logs_2026_07 h_1  (cost=0.00..50502.16 rows=1 width=11) (actual time=47.091..47.092 rows=1 loops=8)
+NOTICE:                                          Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (log_id <= 5000000) AND (created_at <= n.created_at) AND (action_type = 'AUTH_FAIL'::text) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND ((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet))
+NOTICE:                                          Rows Removed by Filter: 517967
+NOTICE:                                          Buffers: shared hit=13512 read=152240
+NOTICE:                                    ->  Seq Scan on audit_logs_2026_08 h_2  (cost=0.00..100740.26 rows=1 width=10) (never executed)
+NOTICE:                                          Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (log_id <= 5000000) AND (created_at <= n.created_at) AND (action_type = 'AUTH_FAIL'::text) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND ((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet))
+NOTICE:                                    ->  Seq Scan on audit_logs_2026_09 h_3  (cost=0.00..97490.25 rows=1 width=11) (actual time=111.792..111.795 rows=1 loops=4)
+NOTICE:                                          Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (log_id <= 5000000) AND (created_at <= n.created_at) AND (action_type = 'AUTH_FAIL'::text) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND ((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet))
+NOTICE:                                          Rows Removed by Filter: 999899
+NOTICE:                                          Buffers: shared hit=8424 read=151560
+NOTICE:                                    ->  Seq Scan on audit_logs_2026_10 h_4  (cost=0.00..100740.26 rows=1 width=11) (actual time=92.804..92.808 rows=1 loops=8)
+NOTICE:                                          Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (log_id <= 5000000) AND (created_at <= n.created_at) AND (action_type = 'AUTH_FAIL'::text) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND ((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet))
+NOTICE:                                          Rows Removed by Filter: 1033229
+NOTICE:                                          Buffers: shared hit=11120 read=319520
+NOTICE:                                    ->  Seq Scan on audit_logs_2026_11 h_5  (cost=0.00..97490.25 rows=1 width=10) (never executed)
+NOTICE:                                          Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (log_id <= 5000000) AND (created_at <= n.created_at) AND (action_type = 'AUTH_FAIL'::text) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND ((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet))
+NOTICE:                                    ->  Seq Scan on audit_logs_2026_12 h_6  (cost=0.00..40537.89 rows=1 width=10) (actual time=31.206..31.223 rows=1 loops=20)
+NOTICE:                                          Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (log_id <= 5000000) AND (created_at <= n.created_at) AND (action_type = 'AUTH_FAIL'::text) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND ((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet))
+NOTICE:                                          Rows Removed by Filter: 415771
+NOTICE:                                          Buffers: shared hit=42480 read=290140
+NOTICE:                                    ->  Seq Scan on audit_logs_default h_7  (cost=0.00..0.00 rows=1 width=32) (never executed)
+NOTICE:                                          Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (log_id <= 5000000) AND (created_at <= n.created_at) AND (action_type = 'AUTH_FAIL'::text) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND ((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet))
+NOTICE:    Settings: enable_indexscan = 'off', enable_indexonlyscan = 'off', enable_bitmapscan = 'off'
+NOTICE:    Planning:
+NOTICE:      Buffers: shared hit=74
+NOTICE:    Planning Time: 1.542 ms
+NOTICE:    JIT:
+NOTICE:      Functions: 124
+NOTICE:      Options: Inlining true, Optimization true, Expressions true, Deforming true
+NOTICE:      Timing: Generation 10.298 ms, Inlining 109.062 ms, Optimization 510.463 ms, Emission 394.791 ms, Total 1024.614 ms
+NOTICE:    Execution Time: 2875.534 ms
+ run_5x_warm 
+-------------
+ 
+(1 row)
 
-Time: 2349.727 ms (00:02.350)
-=== [C1b] Real CRED_STUFFING (LATERAL COUNT DISTINCT) - UNINDEXED ===
-                                                                                                                                                                                                                                                               QUERY PLAN                                                                                                                                                                                                                                                                
------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Unique  (cost=340701.14..1278770.44 rows=7 width=88) (actual time=888.582..888.677 rows=0 loops=1)
-   Buffers: shared hit=96442 read=4
-   ->  Incremental Sort  (cost=340701.14..1278770.43 rows=7 width=88) (actual time=888.581..888.676 rows=0 loops=1)
-         Sort Key: (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END), (count(DISTINCT h.target_resource)) DESC, n.created_at DESC, n.log_id DESC
-         Presorted Key: (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)
-         Full-sort Groups: 1  Sort Method: quicksort  Average Memory: 25kB  Peak Memory: 25kB
-         Buffers: shared hit=96442 read=4
-         ->  Nested Loop  (cost=184356.30..1278770.11 rows=7 width=88) (actual time=888.556..888.651 rows=0 loops=1)
-               Buffers: shared hit=96442 read=4
-               ->  Gather Merge  (cost=1954.20..1955.02 rows=7 width=27) (actual time=559.255..559.393 rows=40 loops=1)
-                     Workers Planned: 2
-                     Workers Launched: 2
-                     Buffers: shared hit=88 read=4
-                     ->  Sort  (cost=954.17..954.19 rows=7 width=27) (actual time=356.562..356.566 rows=13 loops=3)
-                           Sort Key: ((CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet)
-                           Sort Method: quicksort  Memory: 25kB
-                           Buffers: shared hit=88 read=4
-                           Worker 0:  Sort Method: quicksort  Memory: 25kB
-                           Worker 1:  Sort Method: quicksort  Memory: 26kB
-                           ->  Result  (cost=0.42..954.07 rows=7 width=27) (actual time=356.321..356.513 rows=13 loops=3)
-                                 Buffers: shared hit=72 read=4
-                                 ->  Parallel Append  (cost=0.42..954.07 rows=7 width=27) (actual time=356.315..356.503 rows=13 loops=3)
-                                       Buffers: shared hit=72 read=4
-                                       ->  Parallel Index Scan using audit_logs_2026_08_pkey on audit_logs_2026_08 n_2  (cost=0.42..205.26 rows=1 width=23) (actual time=255.230..255.230 rows=0 loops=1)
-                                             Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
-                                             Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (action_type = 'AUTH_FAIL'::text))
-                                             Rows Removed by Filter: 124
-                                             Buffers: shared hit=12 read=1
-                                       ->  Parallel Index Scan using audit_logs_2026_09_pkey on audit_logs_2026_09 n_3  (cost=0.42..178.17 rows=1 width=23) (actual time=127.445..127.458 rows=2 loops=2)
-                                             Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
-                                             Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (action_type = 'AUTH_FAIL'::text))
-                                             Rows Removed by Filter: 44
-                                             Buffers: shared hit=10 read=1
-                                       ->  Parallel Index Scan using audit_logs_2026_10_pkey on audit_logs_2026_10 n_4  (cost=0.42..165.79 rows=1 width=23) (actual time=0.195..0.218 rows=8 loops=1)
-                                             Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
-                                             Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (action_type = 'AUTH_FAIL'::text))
-                                             Rows Removed by Filter: 85
-                                             Buffers: shared hit=7 read=1
-                                       ->  Parallel Index Scan using audit_logs_2026_11_pkey on audit_logs_2026_11 n_5  (cost=0.42..151.64 rows=1 width=23) (actual time=0.052..0.052 rows=0 loops=1)
-                                             Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
-                                             Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (action_type = 'AUTH_FAIL'::text))
-                                             Rows Removed by Filter: 90
-                                             Buffers: shared hit=8
-                                       ->  Parallel Index Scan using audit_logs_2026_12_pkey on audit_logs_2026_12 n_6  (cost=0.42..153.40 rows=1 width=23) (actual time=0.338..0.435 rows=20 loops=1)
-                                             Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
-                                             Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (action_type = 'AUTH_FAIL'::text))
-                                             Rows Removed by Filter: 517
-                                             Buffers: shared hit=28 read=1
-                                       ->  Parallel Index Scan using audit_logs_2026_07_pkey on audit_logs_2026_07 n_1  (cost=0.42..99.78 rows=1 width=23) (actual time=279.311..279.319 rows=4 loops=2)
-                                             Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
-                                             Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (action_type = 'AUTH_FAIL'::text))
-                                             Rows Removed by Filter: 28
-                                             Buffers: shared hit=7
-                                       ->  Parallel Seq Scan on audit_logs_default n_7  (cost=0.00..0.00 rows=1 width=48) (actual time=0.001..0.001 rows=0 loops=1)
-                                             Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (log_id > 4999000) AND (log_id <= 5000000) AND (action_type = 'AUTH_FAIL'::text))
-               ->  Aggregate  (cost=182402.10..182402.11 rows=1 width=8) (actual time=8.230..8.230 rows=0 loops=40)
-                     Filter: (count(DISTINCT h.target_resource) >= 5)
-                     Rows Removed by Filter: 1
-                     Buffers: shared hit=96354
-                     ->  Sort  (cost=182402.07..182402.08 rows=7 width=14) (actual time=8.228..8.228 rows=1 loops=40)
-                           Sort Key: h.target_resource
-                           Sort Method: quicksort  Memory: 25kB
-                           Buffers: shared hit=96354
-                           ->  Append  (cost=0.42..182401.97 rows=7 width=14) (actual time=8.216..8.222 rows=1 loops=40)
-                                 Buffers: shared hit=96354
-                                 ->  Index Scan using audit_logs_2026_07_pkey on audit_logs_2026_07 h_1  (cost=0.42..18930.80 rows=1 width=11) (actual time=8.513..8.514 rows=1 loops=8)
-                                       Index Cond: ((log_id <= 5000000) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND (created_at <= n.created_at))
-                                       Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (action_type = 'AUTH_FAIL'::text) AND ((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet))
-                                       Rows Removed by Filter: 57
-                                       Buffers: shared hit=16384
-                                 ->  Index Scan using audit_logs_2026_08_pkey on audit_logs_2026_08 h_2  (cost=0.43..37689.46 rows=1 width=10) (never executed)
-                                       Index Cond: ((log_id <= 5000000) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND (created_at <= n.created_at))
-                                       Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (action_type = 'AUTH_FAIL'::text) AND ((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet))
-                                 ->  Index Scan using audit_logs_2026_09_pkey on audit_logs_2026_09 h_3  (cost=0.43..36474.36 rows=1 width=11) (actual time=16.223..16.223 rows=1 loops=4)
-                                       Index Cond: ((log_id <= 5000000) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND (created_at <= n.created_at))
-                                       Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (action_type = 'AUTH_FAIL'::text) AND ((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet))
-                                       Rows Removed by Filter: 57
-                                       Buffers: shared hit=15564
-                                 ->  Index Scan using audit_logs_2026_10_pkey on audit_logs_2026_10 h_4  (cost=0.43..37688.82 rows=1 width=11) (actual time=13.361..13.362 rows=1 loops=8)
-                                       Index Cond: ((log_id <= 5000000) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND (created_at <= n.created_at))
-                                       Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (action_type = 'AUTH_FAIL'::text) AND ((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet))
-                                       Rows Removed by Filter: 57
-                                       Buffers: shared hit=32152
-                                 ->  Index Scan using audit_logs_2026_11_pkey on audit_logs_2026_11 h_5  (cost=0.43..36474.36 rows=1 width=10) (never executed)
-                                       Index Cond: ((log_id <= 5000000) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND (created_at <= n.created_at))
-                                       Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (action_type = 'AUTH_FAIL'::text) AND ((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet))
-                                 ->  Index Scan using audit_logs_2026_12_pkey on audit_logs_2026_12 h_6  (cost=0.42..15144.11 rows=1 width=10) (actual time=4.431..4.443 rows=1 loops=20)
-                                       Index Cond: ((log_id <= 5000000) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND (created_at <= n.created_at))
-                                       Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (action_type = 'AUTH_FAIL'::text) AND ((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet))
-                                       Rows Removed by Filter: 264
-                                       Buffers: shared hit=32254
-                                 ->  Seq Scan on audit_logs_default h_7  (cost=0.00..0.00 rows=1 width=32) (never executed)
-                                       Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (log_id <= 5000000) AND (created_at <= n.created_at) AND (action_type = 'AUTH_FAIL'::text) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND ((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet))
- Planning:
-   Buffers: shared hit=112
- Planning Time: 1.602 ms
- JIT:
-   Functions: 184
-   Options: Inlining true, Optimization true, Expressions true, Deforming true
-   Timing: Generation 15.202 ms, Inlining 158.556 ms, Optimization 557.124 ms, Emission 351.719 ms, Total 1082.601 ms
- Execution Time: 895.071 ms
-(101 rows)
+Time: 19773.065 ms (00:19.773)
+COMMIT
+Time: 1.053 ms
+BEGIN
+Time: 0.040 ms
+NOTICE:  === [D1_unpartitioned_1mo] (Forced Seq Scan (no pruning)) | median=850.616 ms (min=807.102 max=1204.797) | root=Aggregate | hit=5402 read=194598 temp_w=0 ===
+NOTICE:    Finalize Aggregate  (cost=258709.48..258709.49 rows=1 width=8) (actual time=848.922..853.395 rows=1 loops=1)
+NOTICE:      Buffers: shared hit=5498 read=194502
+NOTICE:      ->  Gather  (cost=258709.26..258709.47 rows=2 width=8) (actual time=848.549..853.299 rows=3 loops=1)
+NOTICE:            Workers Planned: 2
+NOTICE:            Workers Launched: 2
+NOTICE:            Buffers: shared hit=5498 read=194502
+NOTICE:            ->  Partial Aggregate  (cost=257709.26..257709.27 rows=1 width=8) (actual time=833.275..833.275 rows=1 loops=3)
+NOTICE:                  Buffers: shared hit=5498 read=194502
+NOTICE:                  ->  Parallel Seq Scan on audit_logs_unpartitioned  (cost=0.00..257291.67 rows=167039 width=0) (actual time=745.018..826.970 rows=138591 loops=3)
+NOTICE:                        Filter: ((created_at >= date_trunc('month'::text, now())) AND (created_at < (date_trunc('month'::text, now()) + '1 mon'::interval)))
+NOTICE:                        Rows Removed by Filter: 1528076
+NOTICE:                        Buffers: shared hit=5498 read=194502
+NOTICE:    Settings: enable_indexscan = 'off', enable_indexonlyscan = 'off', enable_bitmapscan = 'off'
+NOTICE:    Planning Time: 0.097 ms
+NOTICE:    JIT:
+NOTICE:      Functions: 14
+NOTICE:      Options: Inlining false, Optimization false, Expressions true, Deforming true
+NOTICE:      Timing: Generation 3.016 ms, Inlining 0.000 ms, Optimization 1.630 ms, Emission 16.233 ms, Total 20.879 ms
+NOTICE:    Execution Time: 855.696 ms
+ run_5x_warm 
+-------------
+ 
+(1 row)
 
-Time: 898.582 ms
-=== [D1] Unpartitioned 5M table time-range query (no partition pruning) ===
-                                                                            QUERY PLAN                                                                            
-------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Finalize Aggregate  (cost=258716.67..258716.68 rows=1 width=8) (actual time=7757.254..7790.031 rows=1 loops=1)
-   Buffers: shared hit=3866 read=196134 dirtied=143556 written=141614
-   ->  Gather  (cost=258716.46..258716.67 rows=2 width=8) (actual time=7753.480..7788.442 rows=3 loops=1)
-         Workers Planned: 2
-         Workers Launched: 2
-         Buffers: shared hit=3866 read=196134 dirtied=143556 written=141614
-         ->  Partial Aggregate  (cost=257716.46..257716.47 rows=1 width=8) (actual time=7730.443..7730.445 rows=1 loops=3)
-               Buffers: shared hit=3866 read=196134 dirtied=143556 written=141614
-               ->  Parallel Seq Scan on audit_logs_unpartitioned  (cost=0.00..257291.67 rows=169917 width=0) (actual time=7162.025..7714.000 rows=138320 loops=3)
-                     Filter: ((created_at >= date_trunc('month'::text, now())) AND (created_at < (date_trunc('month'::text, now()) + '1 mon'::interval)))
-                     Rows Removed by Filter: 1528347
-                     Buffers: shared hit=3866 read=196134 dirtied=143556 written=141614
- Planning:
-   Buffers: shared hit=5
- Planning Time: 0.284 ms
- JIT:
-   Functions: 14
-   Options: Inlining false, Optimization false, Expressions true, Deforming true
-   Timing: Generation 1.154 ms, Inlining 0.000 ms, Optimization 0.766 ms, Emission 36.979 ms, Total 38.899 ms
- Execution Time: 7791.869 ms
-(20 rows)
+Time: 6616.973 ms (00:06.617)
+COMMIT
+Time: 0.578 ms
+BEGIN
+Time: 0.042 ms
+NOTICE:  === [D2_partitioned_1mo] (Forced Seq Scan (partition pruning)) | median=64.620 ms (min=63.427 max=93.958) | root=Aggregate | hit=2539 read=14092 temp_w=0 ===
+NOTICE:    Finalize Aggregate  (cost=259592.77..259592.78 rows=1 width=8) (actual time=60.825..62.929 rows=1 loops=1)
+NOTICE:      Buffers: shared hit=2635 read=13996
+NOTICE:      ->  Gather  (cost=259592.56..259592.77 rows=2 width=8) (actual time=60.752..62.921 rows=3 loops=1)
+NOTICE:            Workers Planned: 2
+NOTICE:            Workers Launched: 2
+NOTICE:            Buffers: shared hit=2635 read=13996
+NOTICE:            ->  Partial Aggregate  (cost=258592.56..258592.57 rows=1 width=8) (actual time=53.053..53.053 rows=1 loops=3)
+NOTICE:                  Buffers: shared hit=2635 read=13996
+NOTICE:                  ->  Parallel Append  (cost=0.00..258159.53 rows=173210 width=0) (actual time=2.169..48.896 rows=138591 loops=3)
+NOTICE:                        Buffers: shared hit=2635 read=13996
+NOTICE:                        Subplans Removed: 6
+NOTICE:                        ->  Parallel Seq Scan on audit_logs_2026_12 audit_logs_1  (cost=0.00..21395.05 rows=173204 width=0) (actual time=2.169..43.408 rows=138591 loops=3)
+NOTICE:                              Filter: ((created_at >= date_trunc('month'::text, now())) AND (created_at < (date_trunc('month'::text, now()) + '1 mon'::interval)))
+NOTICE:                              Buffers: shared hit=2635 read=13996
+NOTICE:    Settings: enable_indexscan = 'off', enable_indexonlyscan = 'off', enable_bitmapscan = 'off'
+NOTICE:    Planning:
+NOTICE:      Buffers: shared hit=1
+NOTICE:    Planning Time: 0.258 ms
+NOTICE:    JIT:
+NOTICE:      Functions: 23
+NOTICE:      Options: Inlining false, Optimization false, Expressions true, Deforming true
+NOTICE:      Timing: Generation 0.858 ms, Inlining 0.000 ms, Optimization 0.548 ms, Emission 8.984 ms, Total 10.390 ms
+NOTICE:    Execution Time: 64.078 ms
+ run_5x_warm 
+-------------
+ 
+(1 row)
 
-Time: 7798.531 ms (00:07.799)
-=== [D2] Partitioned 5M table time-range query (partition pruning to 1 month) ===
-                                                                                                  QUERY PLAN                                                                                                  
---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Finalize Aggregate  (cost=130999.95..130999.96 rows=1 width=8) (actual time=97.801..100.357 rows=1 loops=1)
-   Buffers: shared hit=1595 read=1
-   ->  Gather  (cost=130999.74..130999.95 rows=2 width=8) (actual time=97.619..100.341 rows=3 loops=1)
-         Workers Planned: 2
-         Workers Launched: 2
-         Buffers: shared hit=1595 read=1
-         ->  Partial Aggregate  (cost=129999.74..129999.75 rows=1 width=8) (actual time=46.487..46.488 rows=1 loops=3)
-               Buffers: shared hit=1595 read=1
-               ->  Parallel Append  (cost=0.44..129567.56 rows=172871 width=0) (actual time=7.623..41.977 rows=138320 loops=3)
-                     Buffers: shared hit=1595 read=1
-                     Subplans Removed: 6
-                     ->  Parallel Index Only Scan using audit_logs_2026_12_pkey on audit_logs_2026_12 audit_logs_1  (cost=0.43..12274.69 rows=172865 width=0) (actual time=7.623..35.850 rows=138320 loops=3)
-                           Index Cond: ((created_at >= date_trunc('month'::text, now())) AND (created_at < (date_trunc('month'::text, now()) + '1 mon'::interval)))
-                           Heap Fetches: 25
-                           Buffers: shared hit=1595 read=1
- Planning:
-   Buffers: shared hit=18
- Planning Time: 2.478 ms
- JIT:
-   Functions: 26
-   Options: Inlining false, Optimization false, Expressions true, Deforming true
-   Timing: Generation 17.372 ms, Inlining 0.000 ms, Optimization 15.070 ms, Emission 51.202 ms, Total 83.644 ms
- Execution Time: 153.829 ms
-(23 rows)
+Time: 517.183 ms
+COMMIT
+Time: 0.546 ms
+BEGIN
+Time: 0.039 ms
+NOTICE:  === [E1_verifier_chain] (Forced Seq Scan) | median=252.768 ms (min=182.887 max=412.866) | root=Gather Merge | hit=11472 read=188604 temp_w=0 ===
+NOTICE:    Gather Merge  (cost=232255.03..232274.63 rows=168 width=49) (actual time=140.397..142.900 rows=201 loops=1)
+NOTICE:      Workers Planned: 2
+NOTICE:      Workers Launched: 2
+NOTICE:      Buffers: shared hit=11760 read=188316
+NOTICE:      ->  Sort  (cost=231255.00..231255.21 rows=84 width=49) (actual time=132.209..132.213 rows=67 loops=3)
+NOTICE:            Sort Key: audit_logs.chain_seq, audit_logs.log_id
+NOTICE:            Sort Method: quicksort  Memory: 32kB
+NOTICE:            Buffers: shared hit=11760 read=188316
+NOTICE:            Worker 0:  Sort Method: quicksort  Memory: 31kB
+NOTICE:            Worker 1:  Sort Method: quicksort  Memory: 26kB
+NOTICE:            ->  Parallel Append  (cost=0.00..231252.32 rows=84 width=49) (actual time=86.412..132.170 rows=67 loops=3)
+NOTICE:                  Buffers: shared hit=11686 read=188316
+NOTICE:                  ->  Parallel Seq Scan on audit_logs_2026_08 audit_logs_2  (cost=0.00..47787.64 rows=1 width=49) (actual time=77.425..77.426 rows=0 loops=1)
+NOTICE:                        Filter: ((chain_seq >= 4990000) AND (chain_id = '00000000-0000-4000-8000-000000000001'::uuid))
+NOTICE:                        Rows Removed by Filter: 1033230
+NOTICE:                        Buffers: shared hit=1140 read=40190
+NOTICE:                  ->  Parallel Seq Scan on audit_logs_2026_10 audit_logs_4  (cost=0.00..47787.64 rows=27 width=49) (actual time=84.251..84.492 rows=63 loops=1)
+NOTICE:                        Filter: ((chain_seq >= 4990000) AND (chain_id = '00000000-0000-4000-8000-000000000001'::uuid))
+NOTICE:                        Rows Removed by Filter: 1033167
+NOTICE:                        Buffers: shared hit=1478 read=39852
+NOTICE:                  ->  Parallel Seq Scan on audit_logs_2026_09 audit_logs_3  (cost=0.00..46245.38 rows=21 width=49) (actual time=26.513..26.597 rows=21 loops=3)
+NOTICE:                        Filter: ((chain_seq >= 4990000) AND (chain_id = '00000000-0000-4000-8000-000000000001'::uuid))
+NOTICE:                        Rows Removed by Filter: 333279
+NOTICE:                        Buffers: shared hit=2280 read=37716
+NOTICE:                  ->  Parallel Seq Scan on audit_logs_2026_11 audit_logs_5  (cost=0.00..46245.38 rows=1 width=49) (actual time=35.873..35.873 rows=0 loops=2)
+NOTICE:                        Filter: ((chain_seq >= 4990000) AND (chain_id = '00000000-0000-4000-8000-000000000001'::uuid))
+NOTICE:                        Rows Removed by Filter: 499950
+NOTICE:                        Buffers: shared hit=2166 read=37830
+NOTICE:                  ->  Parallel Seq Scan on audit_logs_2026_07 audit_logs_1  (cost=0.00..23956.30 rows=1 width=49) (actual time=36.696..36.696 rows=0 loops=1)
+NOTICE:                        Filter: ((chain_seq >= 4990000) AND (chain_id = '00000000-0000-4000-8000-000000000001'::uuid))
+NOTICE:                        Rows Removed by Filter: 517968
+NOTICE:                        Buffers: shared hit=1699 read=19020
+NOTICE:                  ->  Parallel Seq Scan on audit_logs_2026_12 audit_logs_6  (cost=0.00..19229.58 rows=32 width=49) (actual time=46.222..46.335 rows=74 loops=1)
+NOTICE:                        Filter: ((chain_seq >= 4990000) AND (chain_id = '00000000-0000-4000-8000-000000000001'::uuid))
+NOTICE:                        Rows Removed by Filter: 415698
+NOTICE:                        Buffers: shared hit=2923 read=13708
+NOTICE:                  ->  Parallel Seq Scan on audit_logs_default audit_logs_7  (cost=0.00..0.00 rows=1 width=48) (actual time=0.000..0.001 rows=0 loops=1)
+NOTICE:                        Filter: ((chain_seq >= 4990000) AND (chain_id = '00000000-0000-4000-8000-000000000001'::uuid))
+NOTICE:    Settings: enable_indexscan = 'off', enable_indexonlyscan = 'off', enable_bitmapscan = 'off'
+NOTICE:    Planning:
+NOTICE:      Buffers: shared hit=1
+NOTICE:    Planning Time: 0.257 ms
+NOTICE:    JIT:
+NOTICE:      Functions: 84
+NOTICE:      Options: Inlining false, Optimization false, Expressions true, Deforming true
+NOTICE:      Timing: Generation 3.388 ms, Inlining 0.000 ms, Optimization 1.958 ms, Emission 34.984 ms, Total 40.330 ms
+NOTICE:    Execution Time: 144.226 ms
+ run_5x_warm 
+-------------
+ 
+(1 row)
 
-Time: 158.699 ms
-=== [E1] Verifier single-chain scan (chain_id, chain_seq) - UNINDEXED ===
-                                                                           QUERY PLAN                                                                            
------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Gather Merge  (cost=232255.12..232274.95 rows=170 width=49) (actual time=5974.275..6048.189 rows=201 loops=1)
-   Workers Planned: 2
-   Workers Launched: 2
-   Buffers: shared hit=552 read=199524 written=3
-   ->  Sort  (cost=231255.09..231255.31 rows=85 width=49) (actual time=5955.502..5955.559 rows=67 loops=3)
-         Sort Key: audit_logs.chain_seq, audit_logs.log_id
-         Sort Method: quicksort  Memory: 30kB
-         Buffers: shared hit=552 read=199524 written=3
-         Worker 0:  Sort Method: quicksort  Memory: 29kB
-         Worker 1:  Sort Method: quicksort  Memory: 30kB
-         ->  Parallel Append  (cost=0.00..231252.37 rows=85 width=49) (actual time=3304.318..5955.345 rows=67 loops=3)
-               Buffers: shared hit=478 read=199524 written=3
-               ->  Parallel Seq Scan on audit_logs_2026_08 audit_logs_2  (cost=0.00..47787.64 rows=1 width=49) (actual time=1011.056..1011.056 rows=0 loops=1)
-                     Filter: ((chain_seq >= 4990000) AND (chain_id = '00000000-0000-4000-8000-000000000001'::uuid))
-                     Rows Removed by Filter: 1033230
-                     Buffers: shared hit=6 read=41324
-               ->  Parallel Seq Scan on audit_logs_2026_10 audit_logs_4  (cost=0.00..47784.32 rows=26 width=49) (actual time=5549.350..5552.865 rows=63 loops=1)
-                     Filter: ((chain_seq >= 4990000) AND (chain_id = '00000000-0000-4000-8000-000000000001'::uuid))
-                     Rows Removed by Filter: 1033109
-                     Buffers: shared hit=141 read=41186 written=3
-               ->  Parallel Seq Scan on audit_logs_2026_09 audit_logs_3  (cost=0.00..46245.38 rows=28 width=49) (actual time=2196.128..2199.419 rows=64 loops=1)
-                     Filter: ((chain_seq >= 4990000) AND (chain_id = '00000000-0000-4000-8000-000000000001'::uuid))
-                     Rows Removed by Filter: 999836
-                     Buffers: shared hit=113 read=39883
-               ->  Parallel Seq Scan on audit_logs_2026_11 audit_logs_5  (cost=0.00..46245.38 rows=1 width=49) (actual time=2331.522..2331.523 rows=0 loops=3)
-                     Filter: ((chain_seq >= 4990000) AND (chain_id = '00000000-0000-4000-8000-000000000001'::uuid))
-                     Rows Removed by Filter: 333300
-                     Buffers: shared hit=4 read=39992
-               ->  Parallel Seq Scan on audit_logs_2026_07 audit_logs_1  (cost=0.00..23996.74 rows=1 width=49) (actual time=949.319..949.321 rows=0 loops=1)
-                     Filter: ((chain_seq >= 4990000) AND (chain_id = '00000000-0000-4000-8000-000000000001'::uuid))
-                     Rows Removed by Filter: 518838
-                     Buffers: shared hit=133 read=20621
-               ->  Parallel Seq Scan on audit_logs_2026_12 audit_logs_6  (cost=0.00..19192.50 rows=27 width=49) (actual time=1156.378..1157.483 rows=74 loops=1)
-                     Filter: ((chain_seq >= 4990000) AND (chain_id = '00000000-0000-4000-8000-000000000001'::uuid))
-                     Rows Removed by Filter: 414886
-                     Buffers: shared hit=81 read=16518
-               ->  Parallel Seq Scan on audit_logs_default audit_logs_7  (cost=0.00..0.00 rows=1 width=48) (actual time=0.001..0.005 rows=0 loops=1)
-                     Filter: ((chain_seq >= 4990000) AND (chain_id = '00000000-0000-4000-8000-000000000001'::uuid))
- Planning:
-   Buffers: shared hit=76
- Planning Time: 1.687 ms
- JIT:
-   Functions: 84
-   Options: Inlining false, Optimization false, Expressions true, Deforming true
-   Timing: Generation 7.144 ms, Inlining 0.000 ms, Optimization 2.605 ms, Emission 64.458 ms, Total 74.207 ms
- Execution Time: 6056.713 ms
-(46 rows)
-
-Time: 6073.157 ms (00:06.073)
+Time: 2165.669 ms (00:02.166)
+COMMIT
+Time: 3.627 ms
 CREATE INDEX
-Time: 8334.688 ms (00:08.335)
+Time: 720.650 ms
+VACUUM
+Time: 1104.193 ms (00:01.104)
+BEGIN
+Time: 0.081 ms
+NOTICE:  === [A2_time_range_1h] (BRIN Bitmap Heap Scan) | median=22.518 ms (min=21.690 max=31.701) | root=Aggregate | hit=8185 read=0 temp_w=0 ===
+NOTICE:    Finalize Aggregate  (cost=238136.51..238136.52 rows=1 width=8) (actual time=33.302..34.826 rows=1 loops=1)
+NOTICE:      Buffers: shared hit=8185
+NOTICE:      ->  Gather  (cost=238136.30..238136.51 rows=2 width=8) (actual time=27.930..34.810 rows=3 loops=1)
+NOTICE:            Workers Planned: 2
+NOTICE:            Workers Launched: 2
+NOTICE:            Buffers: shared hit=8185
+NOTICE:            ->  Partial Aggregate  (cost=237136.30..237136.31 rows=1 width=8) (actual time=14.039..14.040 rows=1 loops=3)
+NOTICE:                  Buffers: shared hit=8185
+NOTICE:                  ->  Parallel Append  (cost=26.02..237134.70 rows=641 width=0) (actual time=5.805..13.997 rows=611 loops=3)
+NOTICE:                        Buffers: shared hit=8185
+NOTICE:                        Subplans Removed: 6
+NOTICE:                        ->  Parallel Bitmap Heap Scan on audit_logs_2026_12 audit_logs_1  (cost=16.55..20545.41 rows=635 width=0) (actual time=5.803..13.959 rows=611 loops=3)
+NOTICE:                              Recheck Cond: ((created_at >= (now() - '01:00:00'::interval)) AND (created_at <= now()))
+NOTICE:                              Rows Removed by Index Recheck: 67580
+NOTICE:                              Heap Blocks: lossy=8181
+NOTICE:                              Buffers: shared hit=8185
+NOTICE:                              ->  Bitmap Index Scan on audit_logs_2026_12_created_at_idx  (cost=0.00..16.17 rows=415772 width=0) (actual time=3.025..3.025 rows=81830 loops=1)
+NOTICE:                                    Index Cond: ((created_at >= (now() - '01:00:00'::interval)) AND (created_at <= now()))
+NOTICE:                                    Buffers: shared hit=2
+NOTICE:    Settings: enable_seqscan = 'off', enable_indexscan = 'off', enable_indexonlyscan = 'off'
+NOTICE:    Planning:
+NOTICE:      Buffers: shared hit=8
+NOTICE:    Planning Time: 0.224 ms
+NOTICE:    JIT:
+NOTICE:      Functions: 29
+NOTICE:      Options: Inlining false, Optimization false, Expressions true, Deforming true
+NOTICE:      Timing: Generation 0.949 ms, Inlining 0.000 ms, Optimization 2.547 ms, Emission 20.824 ms, Total 24.321 ms
+NOTICE:    Execution Time: 36.102 ms
+ run_5x_warm 
+-------------
+ 
+(1 row)
+
+Time: 242.518 ms
+COMMIT
+Time: 0.308 ms
 CREATE INDEX
-Time: 3108.009 ms (00:03.108)
+Time: 1258.293 ms (00:01.258)
+ERROR:  could not resize shared memory segment "/PostgreSQL.2492366648" to 67128832 bytes: No space left on device
+Time: 714.561 ms
+BEGIN
+Time: 0.078 ms
+NOTICE:  === [A3_time_range_1h] (B-Tree Index Only Scan) | median=0.280 ms (min=0.213 max=0.572) | root=Aggregate | hit=6 read=0 temp_w=0 ===
+NOTICE:    Aggregate  (cost=82.61..82.62 rows=1 width=8) (actual time=0.233..0.233 rows=1 loops=1)
+NOTICE:      Buffers: shared hit=6
+NOTICE:      ->  Append  (cost=0.43..78.62 rows=1596 width=0) (actual time=0.003..0.165 rows=1833 loops=1)
+NOTICE:            Buffers: shared hit=6
+NOTICE:            Subplans Removed: 6
+NOTICE:            ->  Index Only Scan using audit_logs_2026_12_created_at_idx1 on audit_logs_2026_12 audit_logs_1  (cost=0.43..40.23 rows=1590 width=0) (actual time=0.002..0.085 rows=1833 loops=1)
+NOTICE:                  Index Cond: ((created_at >= (now() - '01:00:00'::interval)) AND (created_at <= now()))
+NOTICE:                  Heap Fetches: 0
+NOTICE:                  Buffers: shared hit=6
+NOTICE:    Settings: enable_seqscan = 'off', enable_bitmapscan = 'off'
+NOTICE:    Planning:
+NOTICE:      Buffers: shared hit=57
+NOTICE:    Planning Time: 0.305 ms
+NOTICE:    Execution Time: 0.249 ms
+ run_5x_warm 
+-------------
+ 
+(1 row)
+
+Time: 10.287 ms
+COMMIT
+Time: 0.296 ms
 CREATE INDEX
-Time: 4360.376 ms (00:04.360)
+Time: 3637.709 ms (00:03.638)
 CREATE INDEX
-Time: 2823.215 ms (00:02.823)
+Time: 2163.916 ms (00:02.164)
 CREATE INDEX
-Time: 3162.917 ms (00:03.163)
+Time: 2116.319 ms (00:02.116)
 CREATE INDEX
-Time: 1935.536 ms (00:01.936)
-ANALYZE
-Time: 2737.102 ms (00:02.737)
+Time: 625.983 ms
+ERROR:  could not resize shared memory segment "/PostgreSQL.1591633962" to 67145536 bytes: No space left on device
+Time: 468.236 ms
+BEGIN
+Time: 0.078 ms
+NOTICE:  === [B2_exfil_burst] (Composite Index (work_mem=default)) | median=4355.799 ms (min=4038.829 max=4753.471) | root=Unique | hit=15780 read=184317 temp_w=77026 ===
+NOTICE:    Unique  (cost=328573.15..527499.35 rows=62 width=76) (actual time=11556.059..11618.087 rows=0 loops=1)
+NOTICE:      Buffers: shared hit=15704 read=184393, temp read=76907 written=77023
+NOTICE:      ->  Incremental Sort  (cost=328573.15..527499.04 rows=62 width=76) (actual time=11556.058..11618.086 rows=0 loops=1)
+NOTICE:            Sort Key: r.tenant_id, r.actor_id, r.reads_in_window DESC, r.created_at DESC, r.log_id DESC
+NOTICE:            Presorted Key: r.tenant_id, r.actor_id
+NOTICE:            Full-sort Groups: 1  Sort Method: quicksort  Average Memory: 25kB  Peak Memory: 25kB
+NOTICE:            Buffers: shared hit=15704 read=184393, temp read=76907 written=77023
+NOTICE:            ->  Merge Join  (cost=325312.11..527496.25 rows=62 width=76) (actual time=11555.767..11617.795 rows=0 loops=1)
+NOTICE:                  Merge Cond: (r.tenant_id = o.tenant_id)
+NOTICE:                  Join Filter: (r.reads_in_window > o.exfil_threshold_per_min)
+NOTICE:                  Rows Removed by Join Filter: 850
+NOTICE:                  Buffers: shared hit=15704 read=184393, temp read=76907 written=77023
+NOTICE:                  ->  Subquery Scan on r  (cost=325309.19..536185.55 rows=194 width=72) (actual time=9852.951..11615.973 rows=850 loops=1)
+NOTICE:                        Filter: (r.log_id > 4999000)
+NOTICE:                        Rows Removed by Filter: 4246927
+NOTICE:                        Buffers: shared hit=15703 read=184393, temp read=76907 written=77023
+NOTICE:                        ->  WindowAgg  (cost=325309.19..518490.60 rows=1415596 width=72) (actual time=9850.034..11487.627 rows=4247777 loops=1)
+NOTICE:                              Buffers: shared hit=15703 read=184393, temp read=76907 written=77023
+NOTICE:                              InitPlan 1 (returns $1)
+NOTICE:                                ->  Aggregate  (cost=976.49..976.50 rows=1 width=8) (actual time=0.805..0.856 rows=1 loops=1)
+NOTICE:                                      Buffers: shared hit=64
+NOTICE:                                      ->  Append  (cost=0.42..975.35 rows=455 width=8) (actual time=0.192..0.823 rows=850 loops=1)
+NOTICE:                                            Buffers: shared hit=64
+NOTICE:                                            ->  Index Scan using audit_logs_2026_07_pkey on audit_logs_2026_07 audit_logs_9  (cost=0.42..92.31 rows=25 width=8) (actual time=0.191..0.221 rows=34 loops=1)
+NOTICE:                                                  Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
+NOTICE:                                                  Filter: (action_type = 'READ'::text)
+NOTICE:                                                  Rows Removed by Filter: 30
+NOTICE:                                                  Buffers: shared hit=6
+NOTICE:                                            ->  Index Scan using audit_logs_2026_08_pkey on audit_logs_2026_08 audit_logs_10  (cost=0.42..212.76 rows=115 width=8) (actual time=0.052..0.104 rows=124 loops=1)
+NOTICE:                                                  Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
+NOTICE:                                                  Filter: (action_type = 'READ'::text)
+NOTICE:                                                  Buffers: shared hit=9
+NOTICE:                                            ->  Index Scan using audit_logs_2026_09_pkey on audit_logs_2026_09 audit_logs_11  (cost=0.42..169.66 rows=68 width=8) (actual time=0.048..0.073 rows=77 loops=1)
+NOTICE:                                                  Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
+NOTICE:                                                  Filter: (action_type = 'READ'::text)
+NOTICE:                                                  Rows Removed by Filter: 15
+NOTICE:                                                  Buffers: shared hit=7
+NOTICE:                                            ->  Index Scan using audit_logs_2026_10_pkey on audit_logs_2026_10 audit_logs_12  (cost=0.42..164.34 rows=77 width=8) (actual time=0.042..0.082 rows=77 loops=1)
+NOTICE:                                                  Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
+NOTICE:                                                  Filter: (action_type = 'READ'::text)
+NOTICE:                                                  Rows Removed by Filter: 16
+NOTICE:                                                  Buffers: shared hit=8
+NOTICE:                                            ->  Index Scan using audit_logs_2026_11_pkey on audit_logs_2026_11 audit_logs_13  (cost=0.42..157.25 rows=74 width=8) (actual time=0.040..0.071 rows=76 loops=1)
+NOTICE:                                                  Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
+NOTICE:                                                  Filter: (action_type = 'READ'::text)
+NOTICE:                                                  Rows Removed by Filter: 14
+NOTICE:                                                  Buffers: shared hit=7
+NOTICE:                                            ->  Index Scan using audit_logs_2026_12_pkey on audit_logs_2026_12 audit_logs_14  (cost=0.42..176.75 rows=95 width=8) (actual time=0.042..0.195 rows=462 loops=1)
+NOTICE:                                                  Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
+NOTICE:                                                  Filter: (action_type = 'READ'::text)
+NOTICE:                                                  Rows Removed by Filter: 75
+NOTICE:                                                  Buffers: shared hit=27
+NOTICE:                                            ->  Seq Scan on audit_logs_default audit_logs_15  (cost=0.00..0.00 rows=1 width=8) (actual time=0.014..0.014 rows=0 loops=1)
+NOTICE:                                                  Filter: ((log_id > 4999000) AND (log_id <= 5000000) AND (action_type = 'READ'::text))
+NOTICE:                              ->  Gather Merge  (cost=324332.69..489202.18 rows=1415596 width=64) (actual time=9061.849..9733.013 rows=4247777 loops=1)
+NOTICE:                                    Workers Planned: 2
+NOTICE:                                    Params Evaluated: $1
+NOTICE:                                    Workers Launched: 2
+NOTICE:                                    Buffers: shared hit=15703 read=184393, temp read=76907 written=77023
+NOTICE:                                    ->  Sort  (cost=323332.67..324807.25 rows=589833 width=64) (actual time=8803.009..8951.629 rows=1415926 loops=3)
+NOTICE:                                          Sort Key: audit_logs.tenant_id, audit_logs.actor_id, audit_logs.created_at
+NOTICE:                                          Sort Method: external merge  Disk: 110704kB
+NOTICE:                                          Buffers: shared hit=15639 read=184393, temp read=76907 written=77023
+NOTICE:                                          Worker 0:  Sort Method: external merge  Disk: 74720kB
+NOTICE:                                          Worker 1:  Sort Method: external merge  Disk: 122232kB
+NOTICE:                                          ->  Parallel Append  (cost=0.00..244617.83 rows=589833 width=64) (actual time=788.036..6164.030 rows=1415926 loops=3)
+NOTICE:                                                Buffers: shared hit=15609 read=184393
+NOTICE:                                                ->  Parallel Seq Scan on audit_logs_2026_08 audit_logs_2  (cost=0.00..49940.25 rows=143504 width=64) (actual time=0.085..1525.436 rows=1033230 loops=1)
+NOTICE:                                                      Filter: ((log_id <= 5000000) AND (action_type = 'READ'::text) AND (created_at >= ($1 - '00:01:00'::interval)))
+NOTICE:                                                      Buffers: shared hit=1128 read=40202
+NOTICE:                                                ->  Parallel Seq Scan on audit_logs_2026_10 audit_logs_4  (cost=0.00..49940.25 rows=125734 width=64) (actual time=0.181..4164.241 rows=907566 loops=1)
+NOTICE:                                                      Filter: ((log_id <= 5000000) AND (action_type = 'READ'::text) AND (created_at >= ($1 - '00:01:00'::interval)))
+NOTICE:                                                      Rows Removed by Filter: 125664
+NOTICE:                                                      Buffers: shared hit=1189 read=40141
+NOTICE:                                                ->  Parallel Seq Scan on audit_logs_2026_09 audit_logs_3  (cost=0.00..48328.50 rows=104027 width=64) (actual time=6.524..1311.668 rows=249975 loops=3)
+NOTICE:                                                      Filter: ((log_id <= 5000000) AND (action_type = 'READ'::text) AND (created_at >= ($1 - '00:01:00'::interval)))
+NOTICE:                                                      Rows Removed by Filter: 83325
+NOTICE:                                                      Buffers: shared hit=1536 read=38460
+NOTICE:                                                ->  Parallel Seq Scan on audit_logs_2026_11 audit_logs_5  (cost=0.00..48328.50 rows=121511 width=64) (actual time=8.085..1948.072 rows=437794 loops=2)
+NOTICE:                                                      Filter: ((log_id <= 5000000) AND (action_type = 'READ'::text) AND (created_at >= ($1 - '00:01:00'::interval)))
+NOTICE:                                                      Rows Removed by Filter: 62156
+NOTICE:                                                      Buffers: shared hit=1291 read=38705
+NOTICE:                                                ->  Parallel Seq Scan on audit_logs_2026_07 audit_logs_1  (cost=0.00..25035.40 rows=37327 width=64) (actual time=0.500..703.960 rows=265770 loops=1)
+NOTICE:                                                      Filter: ((log_id <= 5000000) AND (action_type = 'READ'::text) AND (created_at >= ($1 - '00:01:00'::interval)))
+NOTICE:                                                      Rows Removed by Filter: 252198
+NOTICE:                                                      Buffers: shared hit=1367 read=19352
+NOTICE:                                                ->  Parallel Seq Scan on audit_logs_2026_12 audit_logs_6  (cost=0.00..20095.77 rows=57729 width=64) (actual time=0.079..150.711 rows=415697 loops=1)
+NOTICE:                                                      Filter: ((log_id <= 5000000) AND (action_type = 'READ'::text) AND (created_at >= ($1 - '00:01:00'::interval)))
+NOTICE:                                                      Rows Removed by Filter: 75
+NOTICE:                                                      Buffers: shared hit=9098 read=7533
+NOTICE:                                                ->  Parallel Seq Scan on audit_logs_default audit_logs_7  (cost=0.00..0.00 rows=1 width=64) (actual time=0.003..0.003 rows=0 loops=1)
+NOTICE:                                                      Filter: ((log_id <= 5000000) AND (action_type = 'READ'::text) AND (created_at >= ($1 - '00:01:00'::interval)))
+NOTICE:                  ->  Sort  (cost=2.91..3.04 rows=50 width=20) (actual time=0.578..0.689 rows=841 loops=1)
+NOTICE:                        Sort Key: o.tenant_id
+NOTICE:                        Sort Method: quicksort  Memory: 27kB
+NOTICE:                        Buffers: shared hit=1
+NOTICE:                        ->  Seq Scan on organizations o  (cost=0.00..1.50 rows=50 width=20) (actual time=0.080..0.083 rows=50 loops=1)
+NOTICE:                              Buffers: shared hit=1
+NOTICE:    Planning:
+NOTICE:      Buffers: shared hit=162
+NOTICE:    Planning Time: 7.566 ms
+NOTICE:    JIT:
+NOTICE:      Functions: 229
+NOTICE:      Options: Inlining true, Optimization true, Expressions true, Deforming true
+NOTICE:      Timing: Generation 42.852 ms, Inlining 191.233 ms, Optimization 1735.680 ms, Emission 671.730 ms, Total 2641.496 ms
+NOTICE:    Execution Time: 11655.967 ms
+ run_5x_warm 
+-------------
+ 
+(1 row)
+
+Time: 38287.956 ms (00:38.288)
+COMMIT
+Time: 24.805 ms
+BEGIN
+Time: 2.864 ms
+NOTICE:  === [B3_exfil_burst_64mb] (Composite Index (work_mem=64MB)) | median=10204.437 ms (min=5553.668 max=16963.856) | root=Unique | hit=15802 read=184295 temp_w=38456 ===
+NOTICE:    Unique  (cost=306393.65..505319.85 rows=62 width=76) (actual time=5687.265..5795.352 rows=0 loops=1)
+NOTICE:      Buffers: shared hit=15800 read=184297, temp read=38451 written=38457
+NOTICE:      ->  Incremental Sort  (cost=306393.65..505319.54 rows=62 width=76) (actual time=5687.265..5795.349 rows=0 loops=1)
+NOTICE:            Sort Key: r.tenant_id, r.actor_id, r.reads_in_window DESC, r.created_at DESC, r.log_id DESC
+NOTICE:            Presorted Key: r.tenant_id, r.actor_id
+NOTICE:            Full-sort Groups: 1  Sort Method: quicksort  Average Memory: 25kB  Peak Memory: 25kB
+NOTICE:            Buffers: shared hit=15800 read=184297, temp read=38451 written=38457
+NOTICE:            ->  Merge Join  (cost=303132.61..505316.75 rows=62 width=76) (actual time=5687.231..5795.316 rows=0 loops=1)
+NOTICE:                  Merge Cond: (r.tenant_id = o.tenant_id)
+NOTICE:                  Join Filter: (r.reads_in_window > o.exfil_threshold_per_min)
+NOTICE:                  Rows Removed by Join Filter: 850
+NOTICE:                  Buffers: shared hit=15800 read=184297, temp read=38451 written=38457
+NOTICE:                  ->  Subquery Scan on r  (cost=303129.69..514006.05 rows=194 width=72) (actual time=2997.458..5793.670 rows=850 loops=1)
+NOTICE:                        Filter: (r.log_id > 4999000)
+NOTICE:                        Rows Removed by Filter: 4246927
+NOTICE:                        Buffers: shared hit=15799 read=184297, temp read=38451 written=38457
+NOTICE:                        ->  WindowAgg  (cost=303129.69..496311.10 rows=1415596 width=72) (actual time=2992.783..5638.266 rows=4247777 loops=1)
+NOTICE:                              Buffers: shared hit=15799 read=184297, temp read=38451 written=38457
+NOTICE:                              InitPlan 1 (returns $1)
+NOTICE:                                ->  Aggregate  (cost=976.49..976.50 rows=1 width=8) (actual time=0.545..0.601 rows=1 loops=1)
+NOTICE:                                      Buffers: shared hit=64
+NOTICE:                                      ->  Append  (cost=0.42..975.35 rows=455 width=8) (actual time=0.055..0.564 rows=850 loops=1)
+NOTICE:                                            Buffers: shared hit=64
+NOTICE:                                            ->  Index Scan using audit_logs_2026_07_pkey on audit_logs_2026_07 audit_logs_9  (cost=0.42..92.31 rows=25 width=8) (actual time=0.055..0.072 rows=34 loops=1)
+NOTICE:                                                  Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
+NOTICE:                                                  Filter: (action_type = 'READ'::text)
+NOTICE:                                                  Rows Removed by Filter: 30
+NOTICE:                                                  Buffers: shared hit=6
+NOTICE:                                            ->  Index Scan using audit_logs_2026_08_pkey on audit_logs_2026_08 audit_logs_10  (cost=0.42..212.76 rows=115 width=8) (actual time=0.031..0.070 rows=124 loops=1)
+NOTICE:                                                  Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
+NOTICE:                                                  Filter: (action_type = 'READ'::text)
+NOTICE:                                                  Buffers: shared hit=9
+NOTICE:                                            ->  Index Scan using audit_logs_2026_09_pkey on audit_logs_2026_09 audit_logs_11  (cost=0.42..169.66 rows=68 width=8) (actual time=0.038..0.059 rows=77 loops=1)
+NOTICE:                                                  Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
+NOTICE:                                                  Filter: (action_type = 'READ'::text)
+NOTICE:                                                  Rows Removed by Filter: 15
+NOTICE:                                                  Buffers: shared hit=7
+NOTICE:                                            ->  Index Scan using audit_logs_2026_10_pkey on audit_logs_2026_10 audit_logs_12  (cost=0.42..164.34 rows=77 width=8) (actual time=0.032..0.061 rows=77 loops=1)
+NOTICE:                                                  Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
+NOTICE:                                                  Filter: (action_type = 'READ'::text)
+NOTICE:                                                  Rows Removed by Filter: 16
+NOTICE:                                                  Buffers: shared hit=8
+NOTICE:                                            ->  Index Scan using audit_logs_2026_11_pkey on audit_logs_2026_11 audit_logs_13  (cost=0.42..157.25 rows=74 width=8) (actual time=0.035..0.060 rows=76 loops=1)
+NOTICE:                                                  Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
+NOTICE:                                                  Filter: (action_type = 'READ'::text)
+NOTICE:                                                  Rows Removed by Filter: 14
+NOTICE:                                                  Buffers: shared hit=7
+NOTICE:                                            ->  Index Scan using audit_logs_2026_12_pkey on audit_logs_2026_12 audit_logs_14  (cost=0.42..176.75 rows=95 width=8) (actual time=0.027..0.160 rows=462 loops=1)
+NOTICE:                                                  Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
+NOTICE:                                                  Filter: (action_type = 'READ'::text)
+NOTICE:                                                  Rows Removed by Filter: 75
+NOTICE:                                                  Buffers: shared hit=27
+NOTICE:                                            ->  Seq Scan on audit_logs_default audit_logs_15  (cost=0.00..0.00 rows=1 width=8) (actual time=0.010..0.010 rows=0 loops=1)
+NOTICE:                                                  Filter: ((log_id > 4999000) AND (log_id <= 5000000) AND (action_type = 'READ'::text))
+NOTICE:                              ->  Gather Merge  (cost=302153.19..467022.68 rows=1415596 width=64) (actual time=2621.793..3939.787 rows=4247777 loops=1)
+NOTICE:                                    Workers Planned: 2
+NOTICE:                                    Params Evaluated: $1
+NOTICE:                                    Workers Launched: 2
+NOTICE:                                    Buffers: shared hit=15799 read=184297, temp read=38451 written=38457
+NOTICE:                                    ->  Sort  (cost=301153.17..302627.75 rows=589833 width=64) (actual time=2427.878..2748.821 rows=1415926 loops=3)
+NOTICE:                                          Sort Key: audit_logs.tenant_id, audit_logs.actor_id, audit_logs.created_at
+NOTICE:                                          Sort Method: external merge  Disk: 95464kB
+NOTICE:                                          Buffers: shared hit=15735 read=184297, temp read=38451 written=38457
+NOTICE:                                          Worker 0:  Sort Method: external merge  Disk: 126936kB
+NOTICE:                                          Worker 1:  Sort Method: external merge  Disk: 85208kB
+NOTICE:                                          ->  Parallel Append  (cost=0.00..244617.83 rows=589833 width=64) (actual time=413.515..1209.578 rows=1415926 loops=3)
+NOTICE:                                                Buffers: shared hit=15705 read=184297
+NOTICE:                                                ->  Parallel Seq Scan on audit_logs_2026_08 audit_logs_2  (cost=0.00..49940.25 rows=143504 width=64) (actual time=0.046..285.686 rows=1033230 loops=1)
+NOTICE:                                                      Filter: ((log_id <= 5000000) AND (action_type = 'READ'::text) AND (created_at >= ($1 - '00:01:00'::interval)))
+NOTICE:                                                      Buffers: shared hit=1279 read=40051
+NOTICE:                                                ->  Parallel Seq Scan on audit_logs_2026_10 audit_logs_4  (cost=0.00..49940.25 rows=125734 width=64) (actual time=0.066..326.141 rows=907566 loops=1)
+NOTICE:                                                      Filter: ((log_id <= 5000000) AND (action_type = 'READ'::text) AND (created_at >= ($1 - '00:01:00'::interval)))
+NOTICE:                                                      Rows Removed by Filter: 125664
+NOTICE:                                                      Buffers: shared hit=1189 read=40141
+NOTICE:                                                ->  Parallel Seq Scan on audit_logs_2026_09 audit_logs_3  (cost=0.00..48328.50 rows=104027 width=64) (actual time=0.181..151.830 rows=374962 loops=2)
+NOTICE:                                                      Filter: ((log_id <= 5000000) AND (action_type = 'READ'::text) AND (created_at >= ($1 - '00:01:00'::interval)))
+NOTICE:                                                      Rows Removed by Filter: 124988
+NOTICE:                                                      Buffers: shared hit=1640 read=38356
+NOTICE:                                                ->  Parallel Seq Scan on audit_logs_2026_11 audit_logs_5  (cost=0.00..48328.50 rows=121511 width=64) (actual time=0.085..153.983 rows=437794 loops=2)
+NOTICE:                                                      Filter: ((log_id <= 5000000) AND (action_type = 'READ'::text) AND (created_at >= ($1 - '00:01:00'::interval)))
+NOTICE:                                                      Rows Removed by Filter: 62156
+NOTICE:                                                      Buffers: shared hit=1427 read=38569
+NOTICE:                                                ->  Parallel Seq Scan on audit_logs_2026_07 audit_logs_1  (cost=0.00..25035.40 rows=37327 width=64) (actual time=0.382..164.206 rows=265770 loops=1)
+NOTICE:                                                      Filter: ((log_id <= 5000000) AND (action_type = 'READ'::text) AND (created_at >= ($1 - '00:01:00'::interval)))
+NOTICE:                                                      Rows Removed by Filter: 252198
+NOTICE:                                                      Buffers: shared hit=1271 read=19448
+NOTICE:                                                ->  Parallel Seq Scan on audit_logs_2026_12 audit_logs_6  (cost=0.00..20095.77 rows=57729 width=64) (actual time=0.029..92.632 rows=415697 loops=1)
+NOTICE:                                                      Filter: ((log_id <= 5000000) AND (action_type = 'READ'::text) AND (created_at >= ($1 - '00:01:00'::interval)))
+NOTICE:                                                      Rows Removed by Filter: 75
+NOTICE:                                                      Buffers: shared hit=8899 read=7732
+NOTICE:                                                ->  Parallel Seq Scan on audit_logs_default audit_logs_7  (cost=0.00..0.00 rows=1 width=64) (actual time=0.003..0.003 rows=0 loops=1)
+NOTICE:                                                      Filter: ((log_id <= 5000000) AND (action_type = 'READ'::text) AND (created_at >= ($1 - '00:01:00'::interval)))
+NOTICE:                  ->  Sort  (cost=2.91..3.04 rows=50 width=20) (actual time=0.156..0.387 rows=841 loops=1)
+NOTICE:                        Sort Key: o.tenant_id
+NOTICE:                        Sort Method: quicksort  Memory: 27kB
+NOTICE:                        Buffers: shared hit=1
+NOTICE:                        ->  Seq Scan on organizations o  (cost=0.00..1.50 rows=50 width=20) (actual time=0.063..0.066 rows=50 loops=1)
+NOTICE:                              Buffers: shared hit=1
+NOTICE:    Settings: work_mem = '64MB'
+NOTICE:    Planning:
+NOTICE:      Buffers: shared hit=162
+NOTICE:    Planning Time: 3.276 ms
+NOTICE:    JIT:
+NOTICE:      Functions: 229
+NOTICE:      Options: Inlining true, Optimization true, Expressions true, Deforming true
+NOTICE:      Timing: Generation 19.744 ms, Inlining 109.043 ms, Optimization 648.325 ms, Emission 445.262 ms, Total 1222.373 ms
+NOTICE:    Execution Time: 5815.580 ms
+ run_5x_warm 
+-------------
+ 
+(1 row)
+
+Time: 65539.442 ms (01:05.539)
+COMMIT
+Time: 6.874 ms
+BEGIN
+Time: 0.067 ms
+NOTICE:  === [C2_brute_force_ip] (Partial Index (AUTH_FAIL)) | median=0.215 ms (min=0.204 max=0.876) | root=Unique | hit=154 read=0 temp_w=0 ===
+NOTICE:    Unique  (cost=1827.45..1827.56 rows=22 width=88) (actual time=0.290..0.291 rows=0 loops=1)
+NOTICE:      Buffers: shared hit=154
+NOTICE:      ->  Sort  (cost=1827.45..1827.51 rows=22 width=88) (actual time=0.289..0.291 rows=0 loops=1)
+NOTICE:            Sort Key: (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END), (count(*)) DESC, n.created_at DESC, n.log_id DESC
+NOTICE:            Sort Method: quicksort  Memory: 25kB
+NOTICE:            Buffers: shared hit=154
+NOTICE:            ->  Nested Loop  (cost=62.47..1826.96 rows=22 width=88) (actual time=0.242..0.243 rows=0 loops=1)
+NOTICE:                  Buffers: shared hit=154
+NOTICE:                  ->  Append  (cost=0.42..460.71 rows=22 width=24) (actual time=0.017..0.130 rows=40 loops=1)
+NOTICE:                        Buffers: shared hit=34
+NOTICE:                        ->  Index Scan using audit_logs_2026_07_pkey on audit_logs_2026_07 n_1  (cost=0.42..92.31 rows=6 width=23) (actual time=0.016..0.026 rows=8 loops=1)
+NOTICE:                              Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
+NOTICE:                              Filter: (action_type = 'AUTH_FAIL'::text)
+NOTICE:                              Rows Removed by Filter: 56
+NOTICE:                              Buffers: shared hit=6
+NOTICE:                        ->  Index Scan using audit_logs_2026_08_network_created_at_idx1 on audit_logs_2026_08 n_2  (cost=0.12..8.14 rows=1 width=23) (actual time=0.002..0.002 rows=0 loops=1)
+NOTICE:                              Filter: ((log_id > 4999000) AND (log_id <= 5000000))
+NOTICE:                              Buffers: shared hit=1
+NOTICE:                        ->  Index Scan using audit_logs_2026_09_pkey on audit_logs_2026_09 n_3  (cost=0.42..169.66 rows=6 width=23) (actual time=0.019..0.025 rows=4 loops=1)
+NOTICE:                              Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
+NOTICE:                              Filter: (action_type = 'AUTH_FAIL'::text)
+NOTICE:                              Rows Removed by Filter: 88
+NOTICE:                              Buffers: shared hit=7
+NOTICE:                        ->  Index Scan using audit_logs_2026_10_pkey on audit_logs_2026_10 n_4  (cost=0.42..164.34 rows=6 width=23) (actual time=0.006..0.024 rows=8 loops=1)
+NOTICE:                              Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
+NOTICE:                              Filter: (action_type = 'AUTH_FAIL'::text)
+NOTICE:                              Rows Removed by Filter: 85
+NOTICE:                              Buffers: shared hit=8
+NOTICE:                        ->  Index Scan using audit_logs_2026_11_network_created_at_idx1 on audit_logs_2026_11 n_5  (cost=0.12..8.14 rows=1 width=23) (actual time=0.002..0.002 rows=0 loops=1)
+NOTICE:                              Filter: ((log_id > 4999000) AND (log_id <= 5000000))
+NOTICE:                              Buffers: shared hit=1
+NOTICE:                        ->  Bitmap Heap Scan on audit_logs_2026_12 n_6  (cost=13.97..17.99 rows=1 width=23) (actual time=0.039..0.045 rows=20 loops=1)
+NOTICE:                              Recheck Cond: ((log_id > 4999000) AND (log_id <= 5000000) AND (action_type = 'AUTH_FAIL'::text))
+NOTICE:                              Heap Blocks: exact=5
+NOTICE:                              Buffers: shared hit=11
+NOTICE:                              ->  BitmapAnd  (cost=13.97..13.97 rows=1 width=0) (actual time=0.035..0.035 rows=0 loops=1)
+NOTICE:                                    Buffers: shared hit=6
+NOTICE:                                    ->  Bitmap Index Scan on audit_logs_2026_12_pkey  (cost=0.00..5.37 rows=95 width=0) (actual time=0.025..0.025 rows=537 loops=1)
+NOTICE:                                          Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
+NOTICE:                                          Buffers: shared hit=5
+NOTICE:                                    ->  Bitmap Index Scan on audit_logs_2026_12_network_created_at_idx1  (cost=0.00..8.35 rows=42 width=0) (actual time=0.008..0.008 rows=20 loops=1)
+NOTICE:                                          Buffers: shared hit=1
+NOTICE:                        ->  Seq Scan on audit_logs_default n_7  (cost=0.00..0.00 rows=1 width=48) (actual time=0.003..0.003 rows=0 loops=1)
+NOTICE:                              Filter: ((log_id > 4999000) AND (log_id <= 5000000) AND (action_type = 'AUTH_FAIL'::text))
+NOTICE:                  ->  Aggregate  (cost=62.05..62.06 rows=1 width=8) (actual time=0.003..0.003 rows=0 loops=40)
+NOTICE:                        Filter: (count(*) >= 10)
+NOTICE:                        Rows Removed by Filter: 1
+NOTICE:                        Buffers: shared hit=120
+NOTICE:                        ->  Append  (cost=0.43..62.02 rows=10 width=0) (actual time=0.002..0.002 rows=1 loops=40)
+NOTICE:                              Buffers: shared hit=120
+NOTICE:                              ->  Index Scan using audit_logs_2026_07_network_created_at_idx1 on audit_logs_2026_07 h_1  (cost=0.43..12.49 rows=2 width=0) (actual time=0.003..0.003 rows=1 loops=8)
+NOTICE:                                    Index Cond: (((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND (created_at <= n.created_at))
+NOTICE:                                    Filter: (log_id <= 5000000)
+NOTICE:                                    Buffers: shared hit=32
+NOTICE:                              ->  Index Scan using audit_logs_2026_08_network_created_at_idx1 on audit_logs_2026_08 h_2  (cost=0.14..8.17 rows=1 width=0) (never executed)
+NOTICE:                                    Index Cond: (((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND (created_at <= n.created_at))
+NOTICE:                                    Filter: (log_id <= 5000000)
+NOTICE:                              ->  Index Scan using audit_logs_2026_09_network_created_at_idx1 on audit_logs_2026_09 h_3  (cost=0.43..12.49 rows=2 width=0) (actual time=0.003..0.003 rows=1 loops=4)
+NOTICE:                                    Index Cond: (((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND (created_at <= n.created_at))
+NOTICE:                                    Filter: (log_id <= 5000000)
+NOTICE:                                    Buffers: shared hit=16
+NOTICE:                              ->  Index Scan using audit_logs_2026_10_network_created_at_idx1 on audit_logs_2026_10 h_4  (cost=0.43..12.49 rows=2 width=0) (actual time=0.003..0.003 rows=1 loops=8)
+NOTICE:                                    Index Cond: (((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND (created_at <= n.created_at))
+NOTICE:                                    Filter: (log_id <= 5000000)
+NOTICE:                                    Buffers: shared hit=32
+NOTICE:                              ->  Index Scan using audit_logs_2026_11_network_created_at_idx1 on audit_logs_2026_11 h_5  (cost=0.14..8.17 rows=1 width=0) (never executed)
+NOTICE:                                    Index Cond: (((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND (created_at <= n.created_at))
+NOTICE:                                    Filter: (log_id <= 5000000)
+NOTICE:                              ->  Index Scan using audit_logs_2026_12_network_created_at_idx1 on audit_logs_2026_12 h_6  (cost=0.16..8.18 rows=1 width=0) (actual time=0.000..0.001 rows=1 loops=20)
+NOTICE:                                    Index Cond: (((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND (created_at <= n.created_at))
+NOTICE:                                    Filter: (log_id <= 5000000)
+NOTICE:                                    Buffers: shared hit=40
+NOTICE:                              ->  Seq Scan on audit_logs_default h_7  (cost=0.00..0.00 rows=1 width=0) (never executed)
+NOTICE:                                    Filter: ((log_id <= 5000000) AND (created_at <= n.created_at) AND (action_type = 'AUTH_FAIL'::text) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND ((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet))
+NOTICE:    Planning:
+NOTICE:      Buffers: shared hit=95
+NOTICE:    Planning Time: 3.916 ms
+NOTICE:    Execution Time: 0.402 ms
+ run_5x_warm 
+-------------
+ 
+(1 row)
+
+Time: 115.824 ms
+COMMIT
+Time: 0.460 ms
+BEGIN
+Time: 0.059 ms
+NOTICE:  === [C2b_cred_stuffing] (Partial Index (AUTH_FAIL, LATERAL)) | median=0.274 ms (min=0.182 max=0.763) | root=Unique | hit=154 read=0 temp_w=0 ===
+ run_5x_warm 
+-------------
+ 
+(1 row)
+
+Time: 26.475 ms
+NOTICE:    Unique  (cost=896.83..896.87 rows=7 width=88) (actual time=0.572..0.575 rows=0 loops=1)
+NOTICE:      Buffers: shared hit=154
+NOTICE:      ->  Sort  (cost=896.83..896.85 rows=7 width=88) (actual time=0.571..0.573 rows=0 loops=1)
+NOTICE:            Sort Key: (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END), (count(DISTINCT h.target_resource)) DESC, n.created_at DESC, n.log_id DESC
+NOTICE:            Sort Method: quicksort  Memory: 25kB
+NOTICE:            Buffers: shared hit=154
+NOTICE:            ->  Nested Loop  (cost=62.59..896.74 rows=7 width=88) (actual time=0.564..0.566 rows=0 loops=1)
+NOTICE:                  Buffers: shared hit=154
+NOTICE:                  ->  Append  (cost=0.42..461.21 rows=7 width=27) (actual time=0.032..0.216 rows=40 loops=1)
+NOTICE:                        Buffers: shared hit=34
+NOTICE:                        ->  Index Scan using audit_logs_2026_07_pkey on audit_logs_2026_07 n_1  (cost=0.42..92.44 rows=1 width=23) (actual time=0.031..0.060 rows=8 loops=1)
+NOTICE:                              Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
+NOTICE:                              Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (action_type = 'AUTH_FAIL'::text))
+NOTICE:                              Rows Removed by Filter: 56
+NOTICE:                              Buffers: shared hit=6
+NOTICE:                        ->  Index Scan using audit_logs_2026_08_network_created_at_idx1 on audit_logs_2026_08 n_2  (cost=0.12..8.15 rows=1 width=23) (actual time=0.002..0.002 rows=0 loops=1)
+NOTICE:                              Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (log_id > 4999000) AND (log_id <= 5000000))
+NOTICE:                              Buffers: shared hit=1
+NOTICE:                        ->  Index Scan using audit_logs_2026_09_pkey on audit_logs_2026_09 n_3  (cost=0.42..169.89 rows=1 width=23) (actual time=0.032..0.040 rows=4 loops=1)
+NOTICE:                              Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
+NOTICE:                              Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (action_type = 'AUTH_FAIL'::text))
+NOTICE:                              Rows Removed by Filter: 88
+NOTICE:                              Buffers: shared hit=7
+NOTICE:                        ->  Index Scan using audit_logs_2026_10_pkey on audit_logs_2026_10 n_4  (cost=0.42..164.56 rows=1 width=23) (actual time=0.008..0.030 rows=8 loops=1)
+NOTICE:                              Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
+NOTICE:                              Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (action_type = 'AUTH_FAIL'::text))
+NOTICE:                              Rows Removed by Filter: 85
+NOTICE:                              Buffers: shared hit=8
+NOTICE:                        ->  Index Scan using audit_logs_2026_11_network_created_at_idx1 on audit_logs_2026_11 n_5  (cost=0.12..8.15 rows=1 width=23) (actual time=0.001..0.001 rows=0 loops=1)
+NOTICE:                              Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (log_id > 4999000) AND (log_id <= 5000000))
+NOTICE:                              Buffers: shared hit=1
+NOTICE:                        ->  Bitmap Heap Scan on audit_logs_2026_12 n_6  (cost=13.97..17.99 rows=1 width=23) (actual time=0.035..0.055 rows=20 loops=1)
+NOTICE:                              Recheck Cond: ((log_id > 4999000) AND (log_id <= 5000000) AND (action_type = 'AUTH_FAIL'::text))
+NOTICE:                              Filter: (target_resource ~~ 'key_prefix:%%'::text)
+NOTICE:                              Heap Blocks: exact=5
+NOTICE:                              Buffers: shared hit=11
+NOTICE:                              ->  BitmapAnd  (cost=13.97..13.97 rows=1 width=0) (actual time=0.031..0.031 rows=0 loops=1)
+NOTICE:                                    Buffers: shared hit=6
+NOTICE:                                    ->  Bitmap Index Scan on audit_logs_2026_12_pkey  (cost=0.00..5.37 rows=95 width=0) (actual time=0.018..0.018 rows=537 loops=1)
+NOTICE:                                          Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
+NOTICE:                                          Buffers: shared hit=5
+NOTICE:                                    ->  Bitmap Index Scan on audit_logs_2026_12_network_created_at_idx1  (cost=0.00..8.35 rows=42 width=0) (actual time=0.011..0.011 rows=20 loops=1)
+NOTICE:                                          Buffers: shared hit=1
+NOTICE:                        ->  Seq Scan on audit_logs_default n_7  (cost=0.00..0.00 rows=1 width=48) (actual time=0.003..0.003 rows=0 loops=1)
+NOTICE:                              Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (log_id > 4999000) AND (log_id <= 5000000) AND (action_type = 'AUTH_FAIL'::text))
+NOTICE:                  ->  Aggregate  (cost=62.16..62.18 rows=1 width=8) (actual time=0.008..0.008 rows=0 loops=40)
+NOTICE:                        Filter: (count(DISTINCT h.target_resource) >= 5)
+NOTICE:                        Rows Removed by Filter: 1
+NOTICE:                        Buffers: shared hit=120
+NOTICE:                        ->  Sort  (cost=62.13..62.15 rows=7 width=14) (actual time=0.008..0.008 rows=1 loops=40)
+NOTICE:                              Sort Key: h.target_resource
+NOTICE:                              Sort Method: quicksort  Memory: 25kB
+NOTICE:                              Buffers: shared hit=120
+NOTICE:                              ->  Append  (cost=0.43..62.03 rows=7 width=14) (actual time=0.006..0.006 rows=1 loops=40)
+NOTICE:                                    Buffers: shared hit=120
+NOTICE:                                    ->  Index Scan using audit_logs_2026_07_network_created_at_idx1 on audit_logs_2026_07 h_1  (cost=0.43..12.49 rows=1 width=11) (actual time=0.012..0.013 rows=1 loops=8)
+NOTICE:                                          Index Cond: (((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND (created_at <= n.created_at))
+NOTICE:                                          Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (log_id <= 5000000))
+NOTICE:                                          Buffers: shared hit=32
+NOTICE:                                    ->  Index Scan using audit_logs_2026_08_network_created_at_idx1 on audit_logs_2026_08 h_2  (cost=0.14..8.17 rows=1 width=10) (never executed)
+NOTICE:                                          Index Cond: (((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND (created_at <= n.created_at))
+NOTICE:                                          Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (log_id <= 5000000))
+NOTICE:                                    ->  Index Scan using audit_logs_2026_09_network_created_at_idx1 on audit_logs_2026_09 h_3  (cost=0.43..12.49 rows=1 width=11) (actual time=0.006..0.007 rows=1 loops=4)
+NOTICE:                                          Index Cond: (((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND (created_at <= n.created_at))
+NOTICE:                                          Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (log_id <= 5000000))
+NOTICE:                                          Buffers: shared hit=16
+NOTICE:                                    ->  Index Scan using audit_logs_2026_10_network_created_at_idx1 on audit_logs_2026_10 h_4  (cost=0.43..12.49 rows=1 width=11) (actual time=0.003..0.003 rows=1 loops=8)
+NOTICE:                                          Index Cond: (((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND (created_at <= n.created_at))
+NOTICE:                                          Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (log_id <= 5000000))
+NOTICE:                                          Buffers: shared hit=32
+NOTICE:                                    ->  Index Scan using audit_logs_2026_11_network_created_at_idx1 on audit_logs_2026_11 h_5  (cost=0.14..8.17 rows=1 width=10) (never executed)
+NOTICE:                                          Index Cond: (((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND (created_at <= n.created_at))
+NOTICE:                                          Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (log_id <= 5000000))
+NOTICE:                                    ->  Index Scan using audit_logs_2026_12_network_created_at_idx1 on audit_logs_2026_12 h_6  (cost=0.16..8.19 rows=1 width=10) (actual time=0.001..0.001 rows=1 loops=20)
+NOTICE:                                          Index Cond: (((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND (created_at <= n.created_at))
+NOTICE:                                          Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (log_id <= 5000000))
+NOTICE:                                          Buffers: shared hit=40
+NOTICE:                                    ->  Seq Scan on audit_logs_default h_7  (cost=0.00..0.00 rows=1 width=32) (never executed)
+NOTICE:                                          Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (log_id <= 5000000) AND (created_at <= n.created_at) AND (action_type = 'AUTH_FAIL'::text) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND ((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet))
+NOTICE:    Planning:
+NOTICE:      Buffers: shared hit=95
+NOTICE:    Planning Time: 1.382 ms
+NOTICE:    Execution Time: 0.799 ms
+COMMIT
+Time: 0.816 ms
+BEGIN
+Time: 0.179 ms
+NOTICE:  === [E2_verifier_chain] (Composite Index (chain_id, chain_seq)) | median=0.109 ms (min=0.098 max=0.285) | root=Sort | hit=187 read=0 temp_w=0 ===
+NOTICE:    Sort  (cost=826.83..827.34 rows=205 width=49) (actual time=0.110..0.116 rows=201 loops=1)
+NOTICE:      Sort Key: audit_logs.chain_seq, audit_logs.log_id
+NOTICE:      Sort Method: quicksort  Memory: 40kB
+NOTICE:      Buffers: shared hit=187
+NOTICE:      ->  Append  (cost=0.42..818.96 rows=205 width=49) (actual time=0.009..0.093 rows=201 loops=1)
+NOTICE:            Buffers: shared hit=187
+NOTICE:            ->  Index Scan using audit_logs_2026_07_chain_id_chain_seq_idx on audit_logs_2026_07 audit_logs_1  (cost=0.42..8.44 rows=1 width=49) (actual time=0.002..0.002 rows=0 loops=1)
+NOTICE:                  Index Cond: ((chain_id = '00000000-0000-4000-8000-000000000001'::uuid) AND (chain_seq >= 4990000))
+NOTICE:                  Buffers: shared hit=3
+NOTICE:            ->  Index Scan using audit_logs_2026_08_chain_id_chain_seq_idx on audit_logs_2026_08 audit_logs_2  (cost=0.42..8.45 rows=1 width=49) (actual time=0.001..0.001 rows=0 loops=1)
+NOTICE:                  Index Cond: ((chain_id = '00000000-0000-4000-8000-000000000001'::uuid) AND (chain_seq >= 4990000))
+NOTICE:                  Buffers: shared hit=3
+NOTICE:            ->  Bitmap Heap Scan on audit_logs_2026_09 audit_logs_3  (cost=5.06..246.67 rows=62 width=49) (actual time=0.006..0.027 rows=64 loops=1)
+NOTICE:                  Recheck Cond: ((chain_id = '00000000-0000-4000-8000-000000000001'::uuid) AND (chain_seq >= 4990000))
+NOTICE:                  Heap Blocks: exact=64
+NOTICE:                  Buffers: shared hit=67
+NOTICE:                  ->  Bitmap Index Scan on audit_logs_2026_09_chain_id_chain_seq_idx  (cost=0.00..5.04 rows=62 width=0) (actual time=0.004..0.004 rows=64 loops=1)
+NOTICE:                        Index Cond: ((chain_id = '00000000-0000-4000-8000-000000000001'::uuid) AND (chain_seq >= 4990000))
+NOTICE:                        Buffers: shared hit=3
+NOTICE:            ->  Bitmap Heap Scan on audit_logs_2026_10 audit_logs_4  (cost=5.10..262.18 rows=66 width=49) (actual time=0.005..0.025 rows=63 loops=1)
+NOTICE:                  Recheck Cond: ((chain_id = '00000000-0000-4000-8000-000000000001'::uuid) AND (chain_seq >= 4990000))
+NOTICE:                  Heap Blocks: exact=63
+NOTICE:                  Buffers: shared hit=66
+NOTICE:                  ->  Bitmap Index Scan on audit_logs_2026_10_chain_id_chain_seq_idx  (cost=0.00..5.08 rows=66 width=0) (actual time=0.003..0.003 rows=63 loops=1)
+NOTICE:                        Index Cond: ((chain_id = '00000000-0000-4000-8000-000000000001'::uuid) AND (chain_seq >= 4990000))
+NOTICE:                        Buffers: shared hit=3
+NOTICE:            ->  Index Scan using audit_logs_2026_11_chain_id_chain_seq_idx on audit_logs_2026_11 audit_logs_5  (cost=0.42..8.45 rows=1 width=49) (actual time=0.002..0.002 rows=0 loops=1)
+NOTICE:                  Index Cond: ((chain_id = '00000000-0000-4000-8000-000000000001'::uuid) AND (chain_seq >= 4990000))
+NOTICE:                  Buffers: shared hit=3
+NOTICE:            ->  Bitmap Heap Scan on audit_logs_2026_12 audit_logs_6  (cost=5.17..283.76 rows=73 width=49) (actual time=0.005..0.025 rows=74 loops=1)
+NOTICE:                  Recheck Cond: ((chain_id = '00000000-0000-4000-8000-000000000001'::uuid) AND (chain_seq >= 4990000))
+NOTICE:                  Heap Blocks: exact=41
+NOTICE:                  Buffers: shared hit=45
+NOTICE:                  ->  Bitmap Index Scan on audit_logs_2026_12_chain_id_chain_seq_idx  (cost=0.00..5.15 rows=73 width=0) (actual time=0.004..0.004 rows=74 loops=1)
+NOTICE:                        Index Cond: ((chain_id = '00000000-0000-4000-8000-000000000001'::uuid) AND (chain_seq >= 4990000))
+NOTICE:                        Buffers: shared hit=4
+NOTICE:            ->  Seq Scan on audit_logs_default audit_logs_7  (cost=0.00..0.00 rows=1 width=48) (actual time=0.002..0.002 rows=0 loops=1)
+NOTICE:                  Filter: ((chain_seq >= 4990000) AND (chain_id = '00000000-0000-4000-8000-000000000001'::uuid))
+NOTICE:    Planning:
+NOTICE:      Buffers: shared hit=8
+NOTICE:    Planning Time: 0.196 ms
+NOTICE:    Execution Time: 0.138 ms
+ run_5x_warm 
+-------------
+ 
+(1 row)
+
+Time: 51.068 ms
+COMMIT
+Time: 1.222 ms
+=== Warm 5-Run Median Summary ===
+ seq_no |       scenario       |               plan_mode               | median_ms |  min_ms  |  max_ms   | shared_hit | shared_read | temp_written |  root_node   
+--------+----------------------+---------------------------------------+-----------+----------+-----------+------------+-------------+--------------+--------------
+      1 | A1_time_range_1h     | Forced Seq Scan                       |    32.705 |   30.690 |    55.351 |        545 |       16086 |            0 | Aggregate
+      2 | B1_exfil_burst       | Forced Seq Scan (work_mem=default)    |  4870.538 | 4387.448 |  4928.491 |       7955 |      392138 |        77022 | Unique
+      3 | C1_brute_force_ip    | Forced Seq Scan                       |  2923.557 | 2340.263 |  3079.580 |      60199 |     1128873 |            0 | Unique
+      4 | C1b_cred_stuffing    | Forced Seq Scan                       |  2941.933 | 2352.295 |  3188.861 |      82631 |     1106441 |            0 | Unique
+      5 | D1_unpartitioned_1mo | Forced Seq Scan (no pruning)          |   850.616 |  807.102 |  1204.797 |       5402 |      194598 |            0 | Aggregate
+      6 | D2_partitioned_1mo   | Forced Seq Scan (partition pruning)   |    64.620 |   63.427 |    93.958 |       2539 |       14092 |            0 | Aggregate
+      7 | E1_verifier_chain    | Forced Seq Scan                       |   252.768 |  182.887 |   412.866 |      11472 |      188604 |            0 | Gather Merge
+      8 | A2_time_range_1h     | BRIN Bitmap Heap Scan                 |    22.518 |   21.690 |    31.701 |       8185 |           0 |            0 | Aggregate
+      9 | A3_time_range_1h     | B-Tree Index Only Scan                |     0.280 |    0.213 |     0.572 |          6 |           0 |            0 | Aggregate
+     10 | B2_exfil_burst       | Composite Index (work_mem=default)    |  4355.799 | 4038.829 |  4753.471 |      15780 |      184317 |        77026 | Unique
+     11 | B3_exfil_burst_64mb  | Composite Index (work_mem=64MB)       | 10204.437 | 5553.668 | 16963.856 |      15802 |      184295 |        38456 | Unique
+     12 | C2_brute_force_ip    | Partial Index (AUTH_FAIL)             |     0.215 |    0.204 |     0.876 |        154 |           0 |            0 | Unique
+     13 | C2b_cred_stuffing    | Partial Index (AUTH_FAIL, LATERAL)    |     0.274 |    0.182 |     0.763 |        154 |           0 |            0 | Unique
+     14 | E2_verifier_chain    | Composite Index (chain_id, chain_seq) |     0.109 |    0.098 |     0.285 |        187 |           0 |            0 | Sort
+(14 rows)
+
+Time: 2.363 ms
 === Index Sizes across all partitions ===
            logical_index            | total_index_size 
 ------------------------------------+------------------
  bench_chain_seq                    | 194 MB
  bench_authfail_full_ip_time        | 151 MB
- other                              | 150 MB
+ pkey                               | 150 MB
  bench_tenant_actor_action_time     | 60 MB
  bench_created_at_btree             | 34 MB
  bench_authfail_partial_subnet_time | 6280 kB
  bench_created_at_brin              | 200 kB
 (7 rows)
 
-Time: 17.549 ms
-=== [A2] Time-range query (1-hour slice) - BRIN INDEX (drop B-tree temporarily to isolate BRIN) ===
-DROP INDEX
-Time: 4.539 ms
-ANALYZE
-Time: 2353.495 ms (00:02.353)
-                                                                                                         QUERY PLAN                                                                                                         
-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Aggregate  (cost=80841.93..80841.94 rows=1 width=8) (actual time=12.845..12.847 rows=1 loops=1)
-   Buffers: shared hit=1 read=646
-   ->  Append  (cost=0.43..80838.01 rows=1568 width=0) (actual time=0.424..12.774 rows=1833 loops=1)
-         Buffers: shared hit=1 read=646
-         Subplans Removed: 6
-         ->  Index Only Scan using audit_logs_2026_12_tenant_id_actor_id_action_type_created_a_idx on audit_logs_2026_12 audit_logs_1  (cost=0.43..6781.65 rows=1562 width=0) (actual time=0.423..12.691 rows=1833 loops=1)
-               Index Cond: ((created_at >= (now() - '01:00:00'::interval)) AND (created_at <= now()))
-               Heap Fetches: 0
-               Buffers: shared hit=1 read=646
- Planning:
-   Buffers: shared hit=240 read=28
- Planning Time: 7.204 ms
- Execution Time: 13.284 ms
-(13 rows)
-
-Time: 21.070 ms
-=== [A3] Time-range query (1-hour slice) - B-TREE INDEX ===
-CREATE INDEX
-Time: 1854.708 ms (00:01.855)
-ANALYZE
-Time: 2632.983 ms (00:02.633)
-                                                                                         QUERY PLAN                                                                                         
---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Aggregate  (cost=88.78..88.79 rows=1 width=8) (actual time=0.210..0.210 rows=1 loops=1)
-   Buffers: shared hit=4 read=1
-   ->  Append  (cost=0.43..84.94 rows=1535 width=0) (actual time=0.012..0.157 rows=1833 loops=1)
-         Buffers: shared hit=4 read=1
-         Subplans Removed: 6
-         ->  Index Only Scan using audit_logs_2026_12_created_at_idx1 on audit_logs_2026_12 audit_logs_1  (cost=0.43..43.01 rows=1529 width=0) (actual time=0.011..0.085 rows=1833 loops=1)
-               Index Cond: ((created_at >= (now() - '01:00:00'::interval)) AND (created_at <= now()))
-               Heap Fetches: 0
-               Buffers: shared hit=4 read=1
- Planning:
-   Buffers: shared hit=258 read=25
- Planning Time: 1.649 ms
- Execution Time: 0.457 ms
-(13 rows)
-
-Time: 2.612 ms
-=== [B2] Real EXFIL_BURST (queries.py) - COMPOSITE INDEX ===
-                                                                                                 QUERY PLAN                                                                                                 
-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Unique  (cost=327849.01..528259.77 rows=82 width=76) (actual time=5864.056..5879.140 rows=0 loops=1)
-   Buffers: shared hit=3424 read=196674, temp read=76907 written=77024
-   ->  Incremental Sort  (cost=327849.01..528259.36 rows=82 width=76) (actual time=5864.052..5879.135 rows=0 loops=1)
-         Sort Key: r.tenant_id, r.actor_id, r.reads_in_window DESC, r.created_at DESC, r.log_id DESC
-         Presorted Key: r.tenant_id, r.actor_id
-         Full-sort Groups: 1  Sort Method: quicksort  Average Memory: 25kB  Peak Memory: 25kB
-         Buffers: shared hit=3424 read=196674, temp read=76907 written=77024
-         ->  Merge Join  (cost=325374.84..528255.67 rows=82 width=76) (actual time=5863.183..5878.266 rows=0 loops=1)
-               Merge Cond: (r.tenant_id = o.tenant_id)
-               Join Filter: (r.reads_in_window > o.exfil_threshold_per_min)
-               Rows Removed by Join Filter: 850
-               Buffers: shared hit=3424 read=196674, temp read=76907 written=77024
-               ->  Subquery Scan on r  (cost=325371.93..536494.82 rows=256 width=72) (actual time=4277.987..5877.755 rows=850 loops=1)
-                     Filter: (r.log_id > 4999000)
-                     Rows Removed by Filter: 4246927
-                     Buffers: shared hit=3423 read=196674, temp read=76907 written=77024
-                     ->  WindowAgg  (cost=325371.93..518779.19 rows=1417251 width=72) (actual time=4275.249..5757.481 rows=4247777 loops=1)
-                           Buffers: shared hit=3423 read=196674, temp read=76907 written=77024
-                           InitPlan 1 (returns $1)
-                             ->  Aggregate  (cost=940.35..940.36 rows=1 width=8) (actual time=0.468..0.503 rows=1 loops=1)
-                                   Buffers: shared hit=65
-                                   ->  Append  (cost=0.42..939.25 rows=437 width=8) (actual time=0.060..0.467 rows=850 loops=1)
-                                         Buffers: shared hit=65
-                                         ->  Index Scan using audit_logs_2026_07_pkey on audit_logs_2026_07 audit_logs_9  (cost=0.42..95.86 rows=26 width=8) (actual time=0.059..0.078 rows=34 loops=1)
-                                               Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
-                                               Filter: (action_type = 'READ'::text)
-                                               Rows Removed by Filter: 30
-                                               Buffers: shared hit=7
-                                         ->  Index Scan using audit_logs_2026_08_pkey on audit_logs_2026_08 audit_logs_10  (cost=0.42..210.99 rows=114 width=8) (actual time=0.022..0.045 rows=124 loops=1)
-                                               Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
-                                               Filter: (action_type = 'READ'::text)
-                                               Buffers: shared hit=9
-                                         ->  Index Scan using audit_logs_2026_09_pkey on audit_logs_2026_09 audit_logs_11  (cost=0.42..162.57 rows=66 width=8) (actual time=0.025..0.044 rows=77 loops=1)
-                                               Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
-                                               Filter: (action_type = 'READ'::text)
-                                               Rows Removed by Filter: 15
-                                               Buffers: shared hit=7
-                                         ->  Index Scan using audit_logs_2026_10_pkey on audit_logs_2026_10 audit_logs_12  (cost=0.42..169.66 rows=80 width=8) (actual time=0.017..0.035 rows=77 loops=1)
-                                               Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
-                                               Filter: (action_type = 'READ'::text)
-                                               Rows Removed by Filter: 16
-                                               Buffers: shared hit=7
-                                         ->  Index Scan using audit_logs_2026_11_pkey on audit_logs_2026_11 audit_logs_13  (cost=0.42..138.97 rows=65 width=8) (actual time=0.027..0.051 rows=76 loops=1)
-                                               Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
-                                               Filter: (action_type = 'READ'::text)
-                                               Rows Removed by Filter: 14
-                                               Buffers: shared hit=7
-                                         ->  Index Scan using audit_logs_2026_12_pkey on audit_logs_2026_12 audit_logs_14  (cost=0.42..159.02 rows=85 width=8) (actual time=0.023..0.150 rows=462 loops=1)
-                                               Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
-                                               Filter: (action_type = 'READ'::text)
-                                               Rows Removed by Filter: 75
-                                               Buffers: shared hit=28
-                                         ->  Seq Scan on audit_logs_default audit_logs_15  (cost=0.00..0.00 rows=1 width=8) (actual time=0.012..0.012 rows=0 loops=1)
-                                               Filter: ((log_id > 4999000) AND (log_id <= 5000000) AND (action_type = 'READ'::text))
-                           ->  Gather Merge  (cost=324431.58..489493.81 rows=1417251 width=64) (actual time=3164.287..3713.594 rows=4247777 loops=1)
-                                 Workers Planned: 2
-                                 Params Evaluated: $1
-                                 Workers Launched: 2
-                                 Buffers: shared hit=3423 read=196674, temp read=76907 written=77024
-                                 ->  Sort  (cost=323431.55..324907.86 rows=590522 width=64) (actual time=3082.922..3205.303 rows=1415926 loops=3)
-                                       Sort Key: audit_logs.tenant_id, audit_logs.actor_id, audit_logs.created_at
-                                       Sort Method: external merge  Disk: 115184kB
-                                       Buffers: shared hit=3358 read=196674, temp read=76907 written=77024
-                                       Worker 0:  Sort Method: external merge  Disk: 92896kB
-                                       Worker 1:  Sort Method: external merge  Disk: 99568kB
-                                       ->  Parallel Append  (cost=0.00..244621.20 rows=590522 width=64) (actual time=431.882..2014.097 rows=1415926 loops=3)
-                                             Buffers: shared hit=3328 read=196674
-                                             ->  Parallel Seq Scan on audit_logs_2026_08 audit_logs_2  (cost=0.00..49940.18 rows=143503 width=64) (actual time=0.104..1358.594 rows=1033230 loops=1)
-                                                   Filter: ((log_id <= 5000000) AND (action_type = 'READ'::text) AND (created_at >= ($1 - '00:01:00'::interval)))
-                                                   Buffers: shared hit=454 read=40876
-                                             ->  Parallel Seq Scan on audit_logs_2026_10 audit_logs_4  (cost=0.00..49936.76 rows=125736 width=64) (actual time=0.089..926.060 rows=907102 loops=1)
-                                                   Filter: ((log_id <= 5000000) AND (action_type = 'READ'::text) AND (created_at >= ($1 - '00:01:00'::interval)))
-                                                   Rows Removed by Filter: 126070
-                                                   Buffers: shared hit=589 read=40738
-                                             ->  Parallel Seq Scan on audit_logs_2026_09 audit_logs_3  (cost=0.00..48328.50 rows=104318 width=64) (actual time=0.181..143.715 rows=249975 loops=3)
-                                                   Filter: ((log_id <= 5000000) AND (action_type = 'READ'::text) AND (created_at >= ($1 - '00:01:00'::interval)))
-                                                   Rows Removed by Filter: 83325
-                                                   Buffers: shared hit=563 read=39433
-                                             ->  Parallel Seq Scan on audit_logs_2026_11 audit_logs_5  (cost=0.00..48328.50 rows=121687 width=64) (actual time=0.148..376.611 rows=437998 loops=2)
-                                                   Filter: ((log_id <= 5000000) AND (action_type = 'READ'::text) AND (created_at >= ($1 - '00:01:00'::interval)))
-                                                   Rows Removed by Filter: 61952
-                                                   Buffers: shared hit=516 read=39480
-                                             ->  Parallel Seq Scan on audit_logs_2026_07 audit_logs_1  (cost=0.00..25077.65 rows=37657 width=64) (actual time=0.109..373.499 rows=266640 loops=1)
-                                                   Filter: ((log_id <= 5000000) AND (action_type = 'READ'::text) AND (created_at >= ($1 - '00:01:00'::interval)))
-                                                   Rows Removed by Filter: 252198
-                                                   Buffers: shared hit=677 read=20077
-                                             ->  Parallel Seq Scan on audit_logs_2026_12 audit_logs_6  (cost=0.00..20057.00 rows=57620 width=64) (actual time=0.031..95.468 rows=414885 loops=1)
-                                                   Filter: ((log_id <= 5000000) AND (action_type = 'READ'::text) AND (created_at >= ($1 - '00:01:00'::interval)))
-                                                   Rows Removed by Filter: 75
-                                                   Buffers: shared hit=529 read=16070
-                                             ->  Parallel Seq Scan on audit_logs_default audit_logs_7  (cost=0.00..0.00 rows=1 width=64) (actual time=0.001..0.001 rows=0 loops=1)
-                                                   Filter: ((log_id <= 5000000) AND (action_type = 'READ'::text) AND (created_at >= ($1 - '00:01:00'::interval)))
-               ->  Sort  (cost=2.91..3.04 rows=50 width=20) (actual time=0.115..0.205 rows=841 loops=1)
-                     Sort Key: o.tenant_id
-                     Sort Method: quicksort  Memory: 27kB
-                     Buffers: shared hit=1
-                     ->  Seq Scan on organizations o  (cost=0.00..1.50 rows=50 width=20) (actual time=0.072..0.075 rows=50 loops=1)
-                           Buffers: shared hit=1
- Planning:
-   Buffers: shared hit=237 read=1
- Planning Time: 18.282 ms
- JIT:
-   Functions: 229
-   Options: Inlining true, Optimization true, Expressions true, Deforming true
-   Timing: Generation 28.591 ms, Inlining 250.407 ms, Optimization 835.355 ms, Emission 908.606 ms, Total 2022.960 ms
- Execution Time: 5908.038 ms
-(106 rows)
-
-Time: 5929.067 ms (00:05.929)
-=== [C2] Real BRUTE_FORCE_IP - PARTIAL INDEX ===
-                                                                                                                                                                                                                                     QUERY PLAN                                                                                                                                                                                                                                     
-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Unique  (cost=1552.85..1552.96 rows=22 width=88) (actual time=4.661..4.663 rows=0 loops=1)
-   Buffers: shared hit=135 read=29
-   ->  Sort  (cost=1552.85..1552.91 rows=22 width=88) (actual time=4.661..4.662 rows=0 loops=1)
-         Sort Key: (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END), (count(*)) DESC, n.created_at DESC, n.log_id DESC
-         Sort Method: quicksort  Memory: 25kB
-         Buffers: shared hit=135 read=29
-         ->  Nested Loop  (cost=50.35..1552.36 rows=22 width=88) (actual time=4.631..4.632 rows=0 loops=1)
-               Buffers: shared hit=135 read=29
-               ->  Append  (cost=0.42..452.63 rows=22 width=24) (actual time=0.022..0.393 rows=40 loops=1)
-                     Buffers: shared hit=43 read=1
-                     ->  Index Scan using audit_logs_2026_07_pkey on audit_logs_2026_07 n_1  (cost=0.42..95.86 rows=6 width=23) (actual time=0.021..0.030 rows=8 loops=1)
-                           Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
-                           Filter: (action_type = 'AUTH_FAIL'::text)
-                           Rows Removed by Filter: 56
-                           Buffers: shared hit=7
-                     ->  Index Scan using audit_logs_2026_08_network_created_at_idx1 on audit_logs_2026_08 n_2  (cost=0.12..8.14 rows=1 width=23) (actual time=0.006..0.006 rows=0 loops=1)
-                           Filter: ((log_id > 4999000) AND (log_id <= 5000000))
-                           Buffers: shared hit=1
-                     ->  Index Scan using audit_logs_2026_09_pkey on audit_logs_2026_09 n_3  (cost=0.42..162.57 rows=6 width=23) (actual time=0.025..0.031 rows=4 loops=1)
-                           Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
-                           Filter: (action_type = 'AUTH_FAIL'::text)
-                           Rows Removed by Filter: 88
-                           Buffers: shared hit=7
-                     ->  Index Scan using audit_logs_2026_10_pkey on audit_logs_2026_10 n_4  (cost=0.42..169.66 rows=6 width=23) (actual time=0.014..0.035 rows=8 loops=1)
-                           Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
-                           Filter: (action_type = 'AUTH_FAIL'::text)
-                           Rows Removed by Filter: 85
-                           Buffers: shared hit=7
-                     ->  Index Scan using audit_logs_2026_11_network_created_at_idx1 on audit_logs_2026_11 n_5  (cost=0.12..8.14 rows=1 width=23) (actual time=0.014..0.014 rows=0 loops=1)
-                           Filter: ((log_id > 4999000) AND (log_id <= 5000000))
-                           Buffers: shared hit=1
-                     ->  Index Scan using audit_logs_2026_12_network_created_at_idx1 on audit_logs_2026_12 n_6  (cost=0.12..8.14 rows=1 width=23) (actual time=0.243..0.268 rows=20 loops=1)
-                           Filter: ((log_id > 4999000) AND (log_id <= 5000000))
-                           Buffers: shared hit=20 read=1
-                     ->  Seq Scan on audit_logs_default n_7  (cost=0.00..0.00 rows=1 width=48) (actual time=0.003..0.003 rows=0 loops=1)
-                           Filter: ((log_id > 4999000) AND (log_id <= 5000000) AND (action_type = 'AUTH_FAIL'::text))
-               ->  Aggregate  (cost=49.93..49.94 rows=1 width=8) (actual time=0.106..0.106 rows=0 loops=40)
-                     Filter: (count(*) >= 10)
-                     Rows Removed by Filter: 1
-                     Buffers: shared hit=92 read=28
-                     ->  Append  (cost=0.43..49.91 rows=7 width=0) (actual time=0.105..0.105 rows=1 loops=40)
-                           Buffers: shared hit=92 read=28
-                           ->  Index Scan using audit_logs_2026_07_network_created_at_idx1 on audit_logs_2026_07 h_1  (cost=0.43..8.46 rows=1 width=0) (actual time=0.235..0.235 rows=1 loops=8)
-                                 Index Cond: (((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND (created_at <= n.created_at))
-                                 Filter: (log_id <= 5000000)
-                                 Buffers: shared hit=21 read=11
-                           ->  Index Scan using audit_logs_2026_08_network_created_at_idx1 on audit_logs_2026_08 h_2  (cost=0.14..8.17 rows=1 width=0) (never executed)
-                                 Index Cond: (((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND (created_at <= n.created_at))
-                                 Filter: (log_id <= 5000000)
-                           ->  Index Scan using audit_logs_2026_09_network_created_at_idx1 on audit_logs_2026_09 h_3  (cost=0.43..8.46 rows=1 width=0) (actual time=0.214..0.214 rows=1 loops=4)
-                                 Index Cond: (((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND (created_at <= n.created_at))
-                                 Filter: (log_id <= 5000000)
-                                 Buffers: shared hit=10 read=6
-                           ->  Index Scan using audit_logs_2026_10_network_created_at_idx1 on audit_logs_2026_10 h_4  (cost=0.43..8.46 rows=1 width=0) (actual time=0.175..0.175 rows=1 loops=8)
-                                 Index Cond: (((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND (created_at <= n.created_at))
-                                 Filter: (log_id <= 5000000)
-                                 Buffers: shared hit=21 read=11
-                           ->  Index Scan using audit_logs_2026_11_network_created_at_idx1 on audit_logs_2026_11 h_5  (cost=0.14..8.17 rows=1 width=0) (never executed)
-                                 Index Cond: (((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND (created_at <= n.created_at))
-                                 Filter: (log_id <= 5000000)
-                           ->  Index Scan using audit_logs_2026_12_network_created_at_idx1 on audit_logs_2026_12 h_6  (cost=0.14..8.17 rows=1 width=0) (actual time=0.001..0.001 rows=1 loops=20)
-                                 Index Cond: (((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND (created_at <= n.created_at))
-                                 Filter: (log_id <= 5000000)
-                                 Buffers: shared hit=40
-                           ->  Seq Scan on audit_logs_default h_7  (cost=0.00..0.00 rows=1 width=0) (never executed)
-                                 Filter: ((log_id <= 5000000) AND (created_at <= n.created_at) AND (action_type = 'AUTH_FAIL'::text) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND ((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet))
- Planning:
-   Buffers: shared hit=169
- Planning Time: 2.455 ms
- Execution Time: 4.746 ms
-(70 rows)
-
-Time: 8.257 ms
-=== [C2b] Real CRED_STUFFING (LATERAL) - PARTIAL INDEX ===
-                                                                                                                                                                                                                                                               QUERY PLAN                                                                                                                                                                                                                                                                
------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Unique  (cost=804.06..804.10 rows=7 width=88) (actual time=0.151..0.152 rows=0 loops=1)
-   Buffers: shared hit=164
-   ->  Sort  (cost=804.06..804.08 rows=7 width=88) (actual time=0.151..0.152 rows=0 loops=1)
-         Sort Key: (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END), (count(DISTINCT h.target_resource)) DESC, n.created_at DESC, n.log_id DESC
-         Sort Method: quicksort  Memory: 25kB
-         Buffers: shared hit=164
-         ->  Nested Loop  (cost=50.49..803.97 rows=7 width=88) (actual time=0.148..0.149 rows=0 loops=1)
-               Buffers: shared hit=164
-               ->  Append  (cost=0.42..453.14 rows=7 width=27) (actual time=0.008..0.047 rows=40 loops=1)
-                     Buffers: shared hit=44
-                     ->  Index Scan using audit_logs_2026_07_pkey on audit_logs_2026_07 n_1  (cost=0.42..95.98 rows=1 width=23) (actual time=0.008..0.012 rows=8 loops=1)
-                           Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
-                           Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (action_type = 'AUTH_FAIL'::text))
-                           Rows Removed by Filter: 56
-                           Buffers: shared hit=7
-                     ->  Index Scan using audit_logs_2026_08_network_created_at_idx1 on audit_logs_2026_08 n_2  (cost=0.12..8.15 rows=1 width=23) (actual time=0.001..0.001 rows=0 loops=1)
-                           Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (log_id > 4999000) AND (log_id <= 5000000))
-                           Buffers: shared hit=1
-                     ->  Index Scan using audit_logs_2026_09_pkey on audit_logs_2026_09 n_3  (cost=0.42..162.79 rows=1 width=23) (actual time=0.008..0.011 rows=4 loops=1)
-                           Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
-                           Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (action_type = 'AUTH_FAIL'::text))
-                           Rows Removed by Filter: 88
-                           Buffers: shared hit=7
-                     ->  Index Scan using audit_logs_2026_10_pkey on audit_logs_2026_10 n_4  (cost=0.42..169.89 rows=1 width=23) (actual time=0.003..0.012 rows=8 loops=1)
-                           Index Cond: ((log_id > 4999000) AND (log_id <= 5000000))
-                           Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (action_type = 'AUTH_FAIL'::text))
-                           Rows Removed by Filter: 85
-                           Buffers: shared hit=7
-                     ->  Index Scan using audit_logs_2026_11_network_created_at_idx1 on audit_logs_2026_11 n_5  (cost=0.12..8.15 rows=1 width=23) (actual time=0.000..0.000 rows=0 loops=1)
-                           Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (log_id > 4999000) AND (log_id <= 5000000))
-                           Buffers: shared hit=1
-                     ->  Index Scan using audit_logs_2026_12_network_created_at_idx1 on audit_logs_2026_12 n_6  (cost=0.12..8.15 rows=1 width=23) (actual time=0.001..0.007 rows=20 loops=1)
-                           Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (log_id > 4999000) AND (log_id <= 5000000))
-                           Buffers: shared hit=21
-                     ->  Seq Scan on audit_logs_default n_7  (cost=0.00..0.00 rows=1 width=48) (actual time=0.001..0.001 rows=0 loops=1)
-                           Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (log_id > 4999000) AND (log_id <= 5000000) AND (action_type = 'AUTH_FAIL'::text))
-               ->  Aggregate  (cost=50.06..50.08 rows=1 width=8) (actual time=0.002..0.002 rows=0 loops=40)
-                     Filter: (count(DISTINCT h.target_resource) >= 5)
-                     Rows Removed by Filter: 1
-                     Buffers: shared hit=120
-                     ->  Sort  (cost=50.03..50.05 rows=7 width=14) (actual time=0.002..0.002 rows=1 loops=40)
-                           Sort Key: h.target_resource
-                           Sort Method: quicksort  Memory: 25kB
-                           Buffers: shared hit=120
-                           ->  Append  (cost=0.43..49.93 rows=7 width=14) (actual time=0.001..0.001 rows=1 loops=40)
-                                 Buffers: shared hit=120
-                                 ->  Index Scan using audit_logs_2026_07_network_created_at_idx1 on audit_logs_2026_07 h_1  (cost=0.43..8.46 rows=1 width=11) (actual time=0.002..0.002 rows=1 loops=8)
-                                       Index Cond: (((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND (created_at <= n.created_at))
-                                       Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (log_id <= 5000000))
-                                       Buffers: shared hit=32
-                                 ->  Index Scan using audit_logs_2026_08_network_created_at_idx1 on audit_logs_2026_08 h_2  (cost=0.14..8.17 rows=1 width=10) (never executed)
-                                       Index Cond: (((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND (created_at <= n.created_at))
-                                       Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (log_id <= 5000000))
-                                 ->  Index Scan using audit_logs_2026_09_network_created_at_idx1 on audit_logs_2026_09 h_3  (cost=0.43..8.46 rows=1 width=11) (actual time=0.002..0.002 rows=1 loops=4)
-                                       Index Cond: (((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND (created_at <= n.created_at))
-                                       Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (log_id <= 5000000))
-                                       Buffers: shared hit=16
-                                 ->  Index Scan using audit_logs_2026_10_network_created_at_idx1 on audit_logs_2026_10 h_4  (cost=0.43..8.46 rows=1 width=11) (actual time=0.001..0.001 rows=1 loops=8)
-                                       Index Cond: (((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND (created_at <= n.created_at))
-                                       Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (log_id <= 5000000))
-                                       Buffers: shared hit=32
-                                 ->  Index Scan using audit_logs_2026_11_network_created_at_idx1 on audit_logs_2026_11 h_5  (cost=0.14..8.17 rows=1 width=10) (never executed)
-                                       Index Cond: (((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND (created_at <= n.created_at))
-                                       Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (log_id <= 5000000))
-                                 ->  Index Scan using audit_logs_2026_12_network_created_at_idx1 on audit_logs_2026_12 h_6  (cost=0.14..8.17 rows=1 width=10) (actual time=0.000..0.001 rows=1 loops=20)
-                                       Index Cond: (((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND (created_at <= n.created_at))
-                                       Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (log_id <= 5000000))
-                                       Buffers: shared hit=40
-                                 ->  Seq Scan on audit_logs_default h_7  (cost=0.00..0.00 rows=1 width=32) (never executed)
-                                       Filter: ((target_resource ~~ 'key_prefix:%%'::text) AND (log_id <= 5000000) AND (created_at <= n.created_at) AND (action_type = 'AUTH_FAIL'::text) AND (created_at >= (n.created_at - '00:01:00'::interval)) AND ((CASE WHEN (family(ip_address) = 6) THEN network(set_masklen(ip_address, 64)) ELSE network(set_masklen(ip_address, 32)) END)::inet = (CASE WHEN (family(n.ip_address) = 6) THEN network(set_masklen(n.ip_address, 64)) ELSE network(set_masklen(n.ip_address, 32)) END)::inet))
- Planning:
-   Buffers: shared hit=124
- Planning Time: 0.830 ms
- Execution Time: 0.202 ms
-(74 rows)
-
-Time: 1.670 ms
-=== [E2] Verifier single-chain scan (chain_id, chain_seq) - INDEXED ===
-                                                                                       QUERY PLAN                                                                                       
-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Sort  (cost=780.60..781.08 rows=193 width=49) (actual time=6.611..6.618 rows=201 loops=1)
-   Sort Key: audit_logs.chain_seq, audit_logs.log_id
-   Sort Method: quicksort  Memory: 40kB
-   Buffers: shared hit=138 read=49
-   ->  Append  (cost=0.42..773.27 rows=193 width=49) (actual time=1.693..6.567 rows=201 loops=1)
-         Buffers: shared hit=138 read=49
-         ->  Index Scan using audit_logs_2026_07_chain_id_chain_seq_idx on audit_logs_2026_07 audit_logs_1  (cost=0.42..8.44 rows=1 width=49) (actual time=0.596..0.596 rows=0 loops=1)
-               Index Cond: ((chain_id = '00000000-0000-4000-8000-000000000001'::uuid) AND (chain_seq >= 4990000))
-               Buffers: shared read=3
-         ->  Index Scan using audit_logs_2026_08_chain_id_chain_seq_idx on audit_logs_2026_08 audit_logs_2  (cost=0.42..8.45 rows=1 width=49) (actual time=0.537..0.538 rows=0 loops=1)
-               Index Cond: ((chain_id = '00000000-0000-4000-8000-000000000001'::uuid) AND (chain_seq >= 4990000))
-               Buffers: shared read=3
-         ->  Bitmap Heap Scan on audit_logs_2026_09 audit_logs_3  (cost=5.01..227.41 rows=57 width=49) (actual time=0.559..0.701 rows=64 loops=1)
-               Recheck Cond: ((chain_id = '00000000-0000-4000-8000-000000000001'::uuid) AND (chain_seq >= 4990000))
-               Heap Blocks: exact=64
-               Buffers: shared hit=64 read=3
-               ->  Bitmap Index Scan on audit_logs_2026_09_chain_id_chain_seq_idx  (cost=0.00..5.00 rows=57 width=0) (actual time=0.539..0.539 rows=64 loops=1)
-                     Index Cond: ((chain_id = '00000000-0000-4000-8000-000000000001'::uuid) AND (chain_seq >= 4990000))
-                     Buffers: shared read=3
-         ->  Bitmap Heap Scan on audit_logs_2026_10 audit_logs_4  (cost=5.08..254.49 rows=64 width=49) (actual time=0.787..2.050 rows=63 loops=1)
-               Recheck Cond: ((chain_id = '00000000-0000-4000-8000-000000000001'::uuid) AND (chain_seq >= 4990000))
-               Heap Blocks: exact=63
-               Buffers: shared hit=43 read=23
-               ->  Bitmap Index Scan on audit_logs_2026_10_chain_id_chain_seq_idx  (cost=0.00..5.06 rows=64 width=0) (actual time=0.764..0.764 rows=63 loops=1)
-                     Index Cond: ((chain_id = '00000000-0000-4000-8000-000000000001'::uuid) AND (chain_seq >= 4990000))
-                     Buffers: shared read=3
-         ->  Index Scan using audit_logs_2026_11_chain_id_chain_seq_idx on audit_logs_2026_11 audit_logs_5  (cost=0.42..8.44 rows=1 width=49) (actual time=0.517..0.517 rows=0 loops=1)
-               Index Cond: ((chain_id = '00000000-0000-4000-8000-000000000001'::uuid) AND (chain_seq >= 4990000))
-               Buffers: shared read=3
-         ->  Bitmap Heap Scan on audit_logs_2026_12 audit_logs_6  (cost=5.12..265.08 rows=68 width=49) (actual time=0.895..2.144 rows=74 loops=1)
-               Recheck Cond: ((chain_id = '00000000-0000-4000-8000-000000000001'::uuid) AND (chain_seq >= 4990000))
-               Heap Blocks: exact=41
-               Buffers: shared hit=31 read=14
-               ->  Bitmap Index Scan on audit_logs_2026_12_chain_id_chain_seq_idx  (cost=0.00..5.10 rows=68 width=0) (actual time=0.881..0.881 rows=74 loops=1)
-                     Index Cond: ((chain_id = '00000000-0000-4000-8000-000000000001'::uuid) AND (chain_seq >= 4990000))
-                     Buffers: shared read=4
-         ->  Seq Scan on audit_logs_default audit_logs_7  (cost=0.00..0.00 rows=1 width=48) (actual time=0.002..0.002 rows=0 loops=1)
-               Filter: ((chain_seq >= 4990000) AND (chain_id = '00000000-0000-4000-8000-000000000001'::uuid))
- Planning:
-   Buffers: shared hit=79
- Planning Time: 0.417 ms
- Execution Time: 6.647 ms
-(42 rows)
-
-Time: 7.434 ms
+Time: 89.194 ms

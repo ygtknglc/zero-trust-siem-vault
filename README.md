@@ -45,7 +45,6 @@ make down            # stops containers and removes DB + anchor volumes
 
 ## Live Attack Simulator Output
 
-<!-- Record terminal session into docs/demo.gif when publishing -->
 ![ZeroVault Attack Simulator Demo](docs/demo.gif)
 
 `make simulate` executes 13 live scenarios (normal traffic baseline, brute-force, credential stuffing, cross-tenant BOLA probe, mass exfiltration, 6 Rogue-DBA database tampering attacks, and DBA ciphertext blindness + AAD swap) and exits non-zero if any check fails:
@@ -112,23 +111,26 @@ An unkeyed SHA-256 chain inside PostgreSQL stops unprivileged roles (`vault_app_
 
 ## 5M-Row PostgreSQL Benchmark (`make bench`)
 
-Measured on **Apple M3 (8 GB RAM)** running **PostgreSQL 16.16 (aarch64-linux)** against **5,000,000** synthetic rows across 6 monthly partitions (`bench.audit_logs`, trigger-free twin of `public.audit_logs`, ~85% `READ`, ~10% `WRITE`, ~4% `AUTH_FAIL`, ~1% `POLICY_VIOLATION`). Raw plans: [database/benchmarks/results/02_explain_analyze.txt](database/benchmarks/results/02_explain_analyze.txt).
+Measured on **Apple M3 (8 GB RAM)** running **PostgreSQL 16.16 (aarch64-linux)** against **5,000,000** synthetic rows across 6 monthly partitions (`bench.audit_logs`, trigger-free twin of `public.audit_logs`, ~85% `READ`, ~10% `WRITE`, ~4% `AUTH_FAIL`, ~1% `POLICY_VIOLATION`). Every measurement runs `VACUUM (ANALYZE)` beforehand, forces the target plan via `SET LOCAL`, warms caches once, and reports the **warm 5-run median**. Raw plans: [database/benchmarks/results/02_explain_analyze.txt](database/benchmarks/results/02_explain_analyze.txt).
 
-| Scenario | Unindexed Time | Indexed Time | Speedup | Buffers Read / Hit (Indexed) | Index Size |
-|---|---|---|---|---|---|
-| **Time range (1h) — Seq vs BRIN** | 381.283 ms *(cold)* / 10.041 ms *(warm)* | **13.284 ms** | **28.7×** *(vs cold)* | 647 *(646 read, 1 hit)* | **200 kB** *(BRIN)* |
-| **Time range (1h) — Seq vs B-Tree** | 381.283 ms *(cold)* / 10.041 ms *(warm)* | **0.457 ms** | **834.3×** *(vs cold)* | 5 *(1 read, 4 hit)* | **34 MB** *(B-Tree)* |
-| **Real `EXFIL_BURST` (window fn)** | 10,397.977 ms | **5,908.038 ms** | **1.76×** | 200,098 + 77,024 temp | **60 MB** *(composite)* |
-| **Real `BRUTE_FORCE_IP` (partial)** | 2,338.913 ms | **4.746 ms** | **492.8×** | 164 *(29 read, 135 hit)* | **6,280 kB** *(vs 151 MB full)* |
-| **Real `CRED_STUFFING` (`LATERAL`)** | 895.071 ms | **0.202 ms** | **4,431.0×** | 164 *(all hit)* | **6,280 kB** *(partial)* |
-| **Partitioned vs Unpartitioned (1 mo)** | 7,791.869 ms *(1,563 MB flat)* | **153.829 ms** *(pruned)* | **50.7×** | 1,596 *(1 read, 1,595 hit)* | — *(partition pruning)* |
-| **Verifier single chain (`chain_id, seq`)** | 6,056.713 ms | **6.647 ms** | **911.2×** | 187 *(49 read, 138 hit)* | **194 MB** |
+| Scenario | Plan Comparison | Unindexed (Warm Median) | Indexed / Pruned (Warm Median) | Speedup | Root Buffers (Indexed) | Index Size |
+|---|---|---|---|---|---|---|
+| **Time range (1h)** | `Seq Scan` → `BRIN Bitmap Heap Scan` | 32.705 ms | **22.518 ms** | **1.45×** | 8,185 hit | **200 kB** *(BRIN)* |
+| **Time range (1h)** | `Seq Scan` → `B-Tree Index Only Scan` | 32.705 ms | **0.280 ms** | **116.8×** | 6 hit | **34 MB** *(B-Tree)* |
+| **Real `EXFIL_BURST`** | `Seq Scan` → `Composite` (`work_mem=default`) | 4,870.538 ms *(77,022 temp)* | **4,355.799 ms** *(77,026 temp)* | **1.12×** | 200,097 + 77,026 temp | **60 MB** *(composite)* |
+| **Real `EXFIL_BURST` (`64MB`)** | `Composite` (`work_mem=64MB`) | 4,870.538 ms *(77,022 temp)* | **10,204.437 ms** *(38,456 temp)* | **0.48×** | 200,097 + **38,456 temp** | **60 MB** *(50% less spill)* |
+| **Real `BRUTE_FORCE_IP`** | `Seq Scan` → `Partial Index (AUTH_FAIL)` | 2,923.557 ms | **0.215 ms** | **13,598×** | 154 hit | **6,280 kB** *(vs 151 MB full)* |
+| **Real `CRED_STUFFING` (`LATERAL`)** | `Seq Scan` → `Partial Index (AUTH_FAIL)` | 2,941.933 ms | **0.274 ms** | **10,737×** | 154 hit | **6,280 kB** *(partial)* |
+| **Partitioned vs Flat (1 mo)** | `Seq Scan` (flat) → `Seq Scan` (pruned) | 850.616 ms *(1,563 MB)* | **64.620 ms** | **13.2×** | 16,631 | — *(partition pruning)* |
+| **Verifier single chain** | `Seq Scan` → `Index Scan (chain_id, seq)` | 252.768 ms | **0.109 ms** | **2,319×** | 187 hit | **194 MB** |
+
+> **BRIN vs B-Tree & `EXFIL_BURST` Trade-offs:** BRIN's primary advantage is **storage footprint (`200 kB` vs `34 MB` B-Tree — 170× smaller)**, whereas B-Tree leads on narrow point/1-hour range query speed (`0.280 ms` vs `22.518 ms`). Increasing `work_mem` to `64MB` on `EXFIL_BURST` halves temporary disk spill (`77,026` → `38,456` temp blocks), though under constrained Docker memory it triggered host memory pressure (`10.20 s` vs `4.36 s`); total latency remains bounded by scanning/sorting `READ` rows across all partitions for the 1-minute `OVER (...)` window.
 
 ---
 
 ## Threat Model & Security Review
 
-- **Threat Model ([docs/threat_model.md](docs/threat_model.md)):** Prevents unauthorized tenant access (`FORCE RLS`), DBA plaintext reads (`VAULT_KEK_*` never in DB), silent ciphertext swaps (AAD `InvalidTag`), and SIEM framing via replayed rows (`EVIDENCE_TAMPERED`). Guarantees detection of all 9 Rogue-DBA tampering modes (`verifier.py`).
+- **Threat Model ([docs/threat_model.md](docs/threat_model.md)):** Prevents unauthorized tenant access (`FORCE RLS`), DBA plaintext reads (`VAULT_KEK_*` never in DB), silent ciphertext swaps (AAD `InvalidTag`), and SIEM framing via replayed rows (`EVIDENCE_TAMPERED`). Detects 9 classes of Rogue-DBA tampering (see Known Limitations for the unanchored-tail window and joint `db`+`siem` compromise).
 - **Security Review Log ([docs/security_review.md](docs/security_review.md)):** Documents 15 vulnerabilities discovered and fixed during development (schema-isolated `pgcrypto`, KEK AAD separation, length-prefixed hashing, independent failure-audit commits, `replica`-mode `app_sig`, replay detection, IPv6 `/64` rotation, and bounded-tx lookback), each backed by a regression test.
 
 ---
