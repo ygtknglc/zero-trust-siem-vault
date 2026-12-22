@@ -228,7 +228,7 @@ def _poll_until(
 def _header_block(console: Console, short_mode: bool, user_ip: str, bf_ip: str, cs_ip: str) -> None:
     mode_label = "SHORT / CI (~5s traffic)" if short_mode else "FULL (~30s traffic)"
     body = Text()
-    body.append("ZeroVault — Zero-Trust Vault & Active SIEM Attack Simulator\n", style="bold cyan")
+    body.append("Zero Trust SIEM Vault — Attack Simulator\n", style="bold cyan")
     body.append(f"Mode: {mode_label}   |   ", style="white")
     body.append(f"User IP: {user_ip}   |   ", style="green")
     body.append(f"Attacker IPs: {bf_ip}, {cs_ip}", style="red")
@@ -1277,7 +1277,7 @@ def run_simulation(*, short_mode: bool = False) -> int:
     # ======================================================= 9. SUMMARY TABLE
     console.print()
     table = Table(
-        title="ZeroVault Attack Simulation Summary (Forensic Data Preserved)",
+        title="Zero Trust SIEM Vault Attack Simulation Summary (Forensic Data Preserved)",
         box=box.ROUNDED,
         header_style="bold cyan",
         show_lines=False,
@@ -1318,7 +1318,7 @@ def run_simulation(*, short_mode: bool = False) -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Run ZeroVault end-to-end attack scenarios.")
+    parser = argparse.ArgumentParser(description="Run Zero Trust SIEM Vault end-to-end attack scenarios.")
     parser.add_argument(
         "--short",
         action="store_true",

@@ -1,4 +1,4 @@
-# ZeroVault Threat Model
+# Zero Trust SIEM Vault Threat Model
 
 ## 1. Protected Assets
 1. **Tenant secret plaintexts** (`vault_secrets`) — confidential even against PostgreSQL superusers/DBAs.
@@ -9,7 +9,7 @@
 
 ## 2. Attacker Profiles & Defense Matrix
 
-| # | Attacker Profile | Capabilities | What ZeroVault **Prevents** | What ZeroVault **Detects** | Out of Scope / Cannot Stop |
+| # | Attacker Profile | Capabilities | What Zero Trust SIEM Vault **Prevents** | What Zero Trust SIEM Vault **Detects** | Out of Scope / Cannot Stop |
 |---|---|---|---|---|---|
 | **A1** | **External Unauthenticated Attacker** | Sends invalid/guessed API keys or stuffed prefixes from IPv4 or IPv6 `/64` | Unauthorized data access (constant-time `hmac.compare_digest` + opaque `401`) | `BRUTE_FORCE_IP` (IPv4 `/32` & IPv6 `/64`), `CRED_STUFFING` (`CROSS JOIN LATERAL`), `BRUTE_FORCE_KEY` (`AUTH_FAIL` on `SYSTEM` chain) + automatic `/32` or `/64` `BLOCK_IP` (`403`) | Network-layer volumetric DDoS |
 | **A2** | **Malicious Tenant User (Insider)** | Holds a valid API key for Tenant A; probes Tenant B UUIDs or exceeds RBAC | Reading/modifying Tenant B rows (`FORCE RLS` + `tenant_transaction` + identical `404` responses) | `secret_exists()` detects cross-tenant BOLA -> `POLICY_VIOLATION` -> `CROSS_TENANT_PROBE` -> `REVOKE_API_KEY` | Reading secrets their own valid role is authorized to access (until threshold) |
