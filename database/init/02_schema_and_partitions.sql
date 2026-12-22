@@ -74,6 +74,7 @@ CREATE TABLE audit_logs (
     event_id         uuid,             -- per-row UUID guaranteeing unique deterministic Ed25519 app_sig
     signer           text CHECK (signer IN ('api', 'siem')),
     app_sig          bytea,            -- Ed25519 signature by `api` or `siem`
+    signed_at        timestamptz,      -- writer's clock, covered by app_sig; must match created_at
     prev_hash        bytea NOT NULL,
     curr_hash        bytea NOT NULL,
     created_at       timestamptz NOT NULL DEFAULT clock_timestamp(),

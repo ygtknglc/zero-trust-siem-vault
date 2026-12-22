@@ -58,7 +58,7 @@ make simulate  # örnek müşteriler oluşturur ve 13 kontrolü çalıştırır
 Diğer komutlar:
 
 ```bash
-make test            # 107 testi çalıştırır
+make test            # 109 testi çalıştırır
 make simulate-short  # aynı 13 kontrolün kısa sürümü
 make bench           # 5 milyon satırla hız ölçümü yapar
 make down            # her şeyi durdurur ve veritabanını siler

@@ -101,8 +101,9 @@ def _insert_signed(tenant: dict, action: str, n: int, target_fn=lambda i: f"secr
         for i in range(n):
             event_id, req_id = uuid.uuid4(), uuid.uuid4()
             target = target_fn(i)
+            signed_at = datetime.now(timezone.utc)
             sig = sign_audit_row_fields(
-                signer="api", event_id=event_id, tenant_id=tenant["tenant_id"],
+                signed_at=signed_at, signer="api", event_id=event_id, tenant_id=tenant["tenant_id"],
                 actor_id=tenant["user_id"], api_key_id=tenant["key_id"], action_type=action,
                 target_resource=target, ip_address=ip, user_agent=ua, request_id=req_id,
             )
@@ -114,12 +115,12 @@ def _insert_signed(tenant: dict, action: str, n: int, target_fn=lambda i: f"secr
                     """
                     INSERT INTO audit_logs (
                         tenant_id, actor_id, api_key_id, action_type, target_resource,
-                        ip_address, user_agent, request_id, event_id, signer, app_sig
+                        ip_address, user_agent, request_id, event_id, signer, app_sig, signed_at
                     )
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'api', %s)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'api', %s, %s)
                     """,
                     (tenant["tenant_id"], tenant["user_id"], tenant["key_id"], action,
-                     target, ip, ua, req_id, event_id, sig),
+                     target, ip, ua, req_id, event_id, sig, signed_at),
                 )
 
 
@@ -127,15 +128,16 @@ def _auth_fail(ip: str, prefixes: list[str]) -> None:
     with _connect("vault_app_role") as conn:
         for prefix in prefixes:
             event_id, req_id = uuid.uuid4(), uuid.uuid4()
+            signed_at = datetime.now(timezone.utc)
             sig = sign_audit_row_fields(
-                signer="api", event_id=event_id, tenant_id=None, actor_id=None, api_key_id=None,
+                signed_at=signed_at, signer="api", event_id=event_id, tenant_id=None, actor_id=None, api_key_id=None,
                 action_type="AUTH_FAIL", target_resource=f"key_prefix:{prefix}",
                 ip_address=ip, user_agent="siem-test", request_id=req_id,
             )
             with conn.transaction():
                 conn.execute(
-                    "SELECT log_auth_failure(%s, %s, %s, %s, %s, %s)",
-                    (ip, "siem-test", prefix, req_id, sig, event_id),
+                    "SELECT log_auth_failure(%s, %s, %s, %s, %s, %s, %s)",
+                    (ip, "siem-test", prefix, req_id, sig, event_id, signed_at),
                 )
 
 
@@ -510,7 +512,7 @@ def test_p1_replayed_or_forged_evidence_suppresses_action_and_emits_evidence_tam
         src = su.execute(
             """
             SELECT tenant_id, actor_id, api_key_id, action_type, target_resource,
-                   pg_catalog.host(ip_address), user_agent, request_id, signer, event_id, app_sig
+                   pg_catalog.host(ip_address), user_agent, request_id, signer, event_id, app_sig, signed_at
             FROM audit_logs
             WHERE chain_id = %s
             ORDER BY chain_seq DESC LIMIT 1
@@ -550,14 +552,14 @@ def test_p1_replayed_or_forged_evidence_suppresses_action_and_emits_evidence_tam
                     INSERT INTO audit_logs (
                         chain_id, chain_seq, tenant_id, actor_id, api_key_id, action_type,
                         target_resource, ip_address, user_agent, request_id,
-                        signer, event_id, app_sig, prev_hash, curr_hash, created_at
+                        signer, event_id, app_sig, prev_hash, curr_hash, created_at, signed_at
                     )
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     """,
                     (
                         innocent["tenant_id"], cur_seq, src[0], src[1], src[2], src[3],
                         src[4], src[5], src[6], src[7], src[8], src[9], bytes(src[10]),
-                        cur_hash, new_hash, now_ts,
+                        cur_hash, new_hash, now_ts, src[11],
                     ),
                 )
                 cur_hash = new_hash
@@ -701,7 +703,9 @@ def test_p3_late_committing_row_caught_after_300_commits(make_tenant):
     try:
         ev_id, req_id = uuid.uuid4(), uuid.uuid4()
         target = f"integrity:{secret_id}"
+        signed_at = datetime.now(timezone.utc)
         sig = sign_audit_row_fields(
+            signed_at=signed_at,
             signer="api",
             event_id=ev_id,
             tenant_id=delayed_tenant["tenant_id"],
@@ -721,9 +725,9 @@ def test_p3_late_committing_row_caught_after_300_commits(make_tenant):
             """
             INSERT INTO audit_logs (
                 tenant_id, actor_id, api_key_id, action_type, target_resource,
-                ip_address, user_agent, request_id, event_id, signer, app_sig
+                ip_address, user_agent, request_id, event_id, signer, app_sig, signed_at
             )
-            VALUES (%s, %s, %s, 'ADMIN', %s, '10.77.0.1', 'siem-test', %s, %s, 'api', %s)
+            VALUES (%s, %s, %s, 'ADMIN', %s, '10.77.0.1', 'siem-test', %s, %s, 'api', %s, %s)
             """,
             (
                 delayed_tenant["tenant_id"],
@@ -733,6 +737,7 @@ def test_p3_late_committing_row_caught_after_300_commits(make_tenant):
                 req_id,
                 ev_id,
                 sig,
+                signed_at,
             ),
         )
         # Do NOT commit `delayed_conn` yet! Commit 300 rows on `noise_tenant` (exceeding old RESCAN_MARGIN=200).
@@ -783,3 +788,24 @@ def test_p3_vault_app_role_idle_in_transaction_timeout_enforced_at_30s():
             conn.execute("SELECT 1")
     finally:
         conn.close()
+
+
+def test_moved_timestamps_do_not_frame_an_innocent_actor(make_tenant):
+    """A4: genuine signed READs whose `created_at` a rogue DBA moved must not revoke the key."""
+    innocent = make_tenant(threshold=5)
+    since = _max_log_id()
+    _insert_signed(innocent, "READ", 8)
+    with _connect(SUPERUSER) as su:
+        su.execute(
+            "UPDATE audit_logs SET created_at = created_at - interval '10 minutes' WHERE tenant_id = %s",
+            (innocent["tenant_id"],),
+        )
+
+    _run(since, ["EXFIL_BURST"])
+
+    with _connect(SUPERUSER) as su:
+        revoked = su.execute(
+            "SELECT is_revoked FROM api_keys WHERE key_id = %s", (innocent["key_id"],)
+        ).fetchone()[0]
+    assert revoked is False
+    assert _alerts("EVIDENCE_TAMPERED", f"%{innocent['tenant_id']}%")

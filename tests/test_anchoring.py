@@ -85,7 +85,9 @@ def _seed_tenant_audit_rows(
             ua = f"AnchorTest/{idx + 1}"
             req_id = uuid.uuid4()
             event_id = uuid.uuid4()
+            signed_at = datetime.now(timezone.utc)
             app_sig = sign_audit_row_fields(
+                signed_at=signed_at,
                 signer="api",
                 event_id=event_id,
                 tenant_id=tenant_id,
@@ -106,11 +108,11 @@ def _seed_tenant_audit_rows(
                     """
                     INSERT INTO audit_logs (
                         tenant_id, action_type, target_resource, ip_address,
-                        user_agent, request_id, event_id, signer, app_sig
+                        user_agent, request_id, event_id, signer, app_sig, signed_at
                     )
-                    VALUES (%s, 'READ', %s, %s, %s, %s, %s, 'api', %s)
+                    VALUES (%s, 'READ', %s, %s, %s, %s, %s, 'api', %s, %s)
                     """,
-                    (tenant_id, target, ip_address, ua, req_id, event_id, app_sig),
+                    (tenant_id, target, ip_address, ua, req_id, event_id, app_sig, signed_at),
                 )
 
     with _connect(SUPERUSER) as su:
@@ -700,6 +702,7 @@ def test_finding_3_replica_mode_forged_tail_row_passes_checks_1_to_7_caught_only
         forged_req_id = uuid.uuid4()
         forged_event_id = uuid.uuid4()
         fake_sig = sign_audit_row_fields(
+            signed_at=forged_ts,
             signer="api",
             event_id=forged_event_id,
             tenant_id=tid,
@@ -808,13 +811,13 @@ def test_replayed_genuine_row_passes_checks_1_to_8_caught_only_by_check_9(anchor
             src = su.execute(
                 """
                 SELECT tenant_id, actor_id, api_key_id, action_type, target_resource,
-                       host(ip_address), user_agent, request_id, event_id, signer, app_sig, curr_hash
+                       host(ip_address), user_agent, request_id, event_id, signer, app_sig, curr_hash, signed_at
                 FROM audit_logs WHERE chain_id = %s AND chain_seq = 2
                 """,
                 (tid,),
             ).fetchone()
             (t_id, actor_id, key_id, action, target, ip_host, ua, req_id,
-             event_id, signer, app_sig, last_hash) = src
+             event_id, signer, app_sig, last_hash, signed_at) = src
             prev_h = bytes(last_hash)
             replay_log_ids: list[int] = []
             su.execute("SET LOCAL session_replication_role = replica")
@@ -833,13 +836,13 @@ def test_replayed_genuine_row_passes_checks_1_to_8_caught_only_by_check_9(anchor
                             INSERT INTO audit_logs (
                                 chain_id, tenant_id, chain_seq, action_type, target_resource,
                                 ip_address, user_agent, request_id, event_id, signer, app_sig,
-                                prev_hash, curr_hash, created_at
+                                prev_hash, curr_hash, created_at, signed_at
                             )
-                            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                             RETURNING log_id
                             """,
                             (tid, t_id, new_seq, action, target, ip_host, ua, req_id,
-                             event_id, signer, app_sig, prev_h, curr, ts),
+                             event_id, signer, app_sig, prev_h, curr, ts, signed_at),
                         ).fetchone()[0]
                     )
                 )

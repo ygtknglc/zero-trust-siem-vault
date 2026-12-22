@@ -535,7 +535,30 @@ async def test_pydantic_validation_and_pagination_limits(vault_client, vault_act
     page = await vault_client.get("/v1/secrets?limit=2&offset=1", headers=hdrs)
     assert page.status_code == 200
     assert [item["secret_name"] for item in page.json()] == ["page_1", "page_2"]
-    assert [item["plaintext"] for item in page.json()] == ["val-1", "val-2"]
+    assert all("plaintext" not in item for item in page.json())
+
+
+@pytest.mark.asyncio
+async def test_listing_is_not_a_secret_read(vault_client, vault_actors):
+    """Listing returns metadata only: no plaintext, and nothing that EXFIL_BURST counts."""
+    hdrs = {"X-API-Key": vault_actors["a_admin"]["raw_key"]}
+    for i in range(3):
+        r = await vault_client.post(
+            "/v1/secrets", json={"secret_name": f"meta_{i}", "plaintext": f"v-{i}"}, headers=hdrs
+        )
+        assert r.status_code == 201
+
+    listed = await vault_client.get("/v1/secrets", headers=hdrs)
+    assert listed.status_code == 200
+    assert len(listed.json()) == 3
+    assert all("plaintext" not in item for item in listed.json())
+
+    with _connect(SUPERUSER) as su:
+        reads = su.execute(
+            "SELECT count(*) FROM audit_logs WHERE tenant_id = %s AND action_type = 'READ'",
+            (vault_actors["a_admin"]["tenant_id"],),
+        ).fetchone()[0]
+    assert reads == 0
 
 
 # -------------------------------------------- vault_kms_role least privilege

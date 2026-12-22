@@ -19,6 +19,7 @@ Otherwise, counts are re-checked strictly over verified unique rows, and within 
   4. append a SIEM-signed ADMIN record via `log_siem_action()` (`signer = 'siem'`)
 """
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from ipaddress import IPv4Network, IPv6Network, ip_network
 import json
 import logging
@@ -128,7 +129,8 @@ def _fetch_evidence_rows(
                created_at,
                signer,
                event_id,
-               app_sig
+               app_sig,
+               signed_at
         FROM audit_logs
     """
     with conn.cursor(row_factory=dict_row) as cur:
@@ -238,6 +240,8 @@ def verify_detection_evidence(
             ip_host=r["ip_host"],
             user_agent=r["user_agent"],
             request_id=r["request_id"],
+            signed_at=r["signed_at"],
+            created_at=r["created_at"],
         )
         if not sig_ok or sig_bytes is None:
             forged_ids.append(lid)
@@ -303,6 +307,7 @@ def _write_siem_admin_row(
     signing_key: Ed25519PrivateKey,
 ) -> None:
     event_id = uuid4()
+    signed_at = datetime.now(timezone.utc)
     app_sig = sign_audit_row_fields(
         signer="siem",
         event_id=event_id,
@@ -314,11 +319,12 @@ def _write_siem_admin_row(
         ip_host=SIEM_ACTION_IP,
         user_agent=SIEM_USER_AGENT,
         request_id=evidence_ref,
+        signed_at=signed_at,
         signing_key=signing_key,
     )
     conn.execute(
-        "SELECT log_siem_action(%s, %s, %s, %s, %s, %s)",
-        (tenant_id, action, target, evidence_ref, app_sig, event_id),
+        "SELECT log_siem_action(%s, %s, %s, %s, %s, %s, %s)",
+        (tenant_id, action, target, evidence_ref, app_sig, event_id, signed_at),
     )
 
 

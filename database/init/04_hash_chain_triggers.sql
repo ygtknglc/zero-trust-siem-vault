@@ -129,7 +129,8 @@ CREATE FUNCTION log_auth_failure(
     p_attempted_prefix text,
     p_request_id       uuid,
     p_app_sig          bytea DEFAULT NULL,
-    p_event_id         uuid  DEFAULT NULL
+    p_event_id         uuid  DEFAULT NULL,
+    p_signed_at        timestamptz DEFAULT NULL
 )
 RETURNS void
 LANGUAGE plpgsql
@@ -163,7 +164,8 @@ BEGIN
         request_id,
         event_id,
         signer,
-        app_sig
+        app_sig,
+        signed_at
     )
     VALUES (
         NULL,
@@ -176,7 +178,8 @@ BEGIN
         p_request_id,
         p_event_id,
         v_signer,
-        p_app_sig
+        p_app_sig,
+        p_signed_at
     );
 END;
 $$;
@@ -191,7 +194,8 @@ CREATE FUNCTION log_siem_action(
     p_target       text,
     p_evidence_ref uuid,
     p_app_sig      bytea,
-    p_event_id     uuid DEFAULT NULL
+    p_event_id     uuid DEFAULT NULL,
+    p_signed_at    timestamptz DEFAULT NULL
 )
 RETURNS void
 LANGUAGE plpgsql
@@ -217,7 +221,8 @@ BEGIN
         request_id,
         event_id,
         signer,
-        app_sig
+        app_sig,
+        signed_at
     )
     VALUES (
         p_tenant_id,
@@ -230,7 +235,8 @@ BEGIN
         p_evidence_ref,
         v_event_id,
         'siem',
-        p_app_sig
+        p_app_sig,
+        p_signed_at
     );
 END;
 $$;

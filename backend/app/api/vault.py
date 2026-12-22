@@ -164,96 +164,36 @@ async def create_secret(
     )
 
 
-@router.get("", response_model=list[SecretReadResponse])
+@router.get("", response_model=list[SecretMetadataResponse])
 async def list_secrets(
-    request: Request,
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     principal: Principal = Depends(require_role("tenant_admin", "developer")),
-) -> list[SecretReadResponse]:
-    ip_address = get_client_ip(request)
-    user_agent = request.headers.get("user-agent")
-    request_id = get_request_id(request)
-    results: list[SecretReadResponse] = []
-
-    try:
-        async with tenant_transaction(principal.tenant_id) as conn:
-            cur = await conn.execute(
-                """
-                SELECT secret_id, secret_name, ciphertext, iv_nonce, auth_tag,
-                       wrapped_dek, dek_nonce, key_version, created_at, updated_at
-                FROM vault_secrets
-                ORDER BY created_at ASC, secret_id ASC
-                LIMIT %s OFFSET %s
-                """,
-                (limit, offset),
-            )
-            rows = await cur.fetchall()
-
-            # Decrypt every row before touching `audit_logs` so `chain_head` is locked
-            # only at the end of the transaction, and no partial READ logs commit on 500.
-            for (
-                secret_id,
-                secret_name,
-                ciphertext,
-                iv_nonce,
-                auth_tag,
-                wrapped_dek,
-                dek_nonce,
-                key_version,
-                created_at,
-                updated_at,
-            ) in rows:
-                plaintext = _decrypt_row_checked(
-                    tenant_id=principal.tenant_id,
-                    secret_id=secret_id,
-                    ciphertext=ciphertext,
-                    iv_nonce=iv_nonce,
-                    auth_tag=auth_tag,
-                    wrapped_dek=wrapped_dek,
-                    dek_nonce=dek_nonce,
-                    key_version=key_version,
-                )
-                results.append(
-                    SecretReadResponse(
-                        secret_id=secret_id,
-                        secret_name=secret_name,
-                        plaintext=plaintext,
-                        key_version=key_version,
-                        created_at=created_at,
-                        updated_at=updated_at,
-                    )
-                )
-
-            # Spec §7.4: one READ audit record per returned secret, in the same transaction.
-            for item in results:
-                await write_audit_in_tx(
-                    conn,
-                    tenant_id=principal.tenant_id,
-                    actor_id=principal.user_id,
-                    api_key_id=principal.key_id,
-                    action_type="READ",
-                    target_resource=str(item.secret_id),
-                    ip_address=ip_address,
-                    user_agent=user_agent,
-                    request_id=request_id,
-                )
-    except _DecryptionFailure as fail:
-        await commit_integrity_failure(
-            tenant_id=principal.tenant_id,
-            actor_id=principal.user_id,
-            api_key_id=principal.key_id,
-            secret_id=fail.secret_id,
-            ip_address=ip_address,
-            user_agent=user_agent,
-            request_id=request_id,
+) -> list[SecretMetadataResponse]:
+    """Metadata only. A secret value is decrypted (and audited as READ) solely by `GET /{secret_id}`,
+    so browsing the list cannot look like bulk exfiltration to `EXFIL_BURST`."""
+    async with tenant_transaction(principal.tenant_id) as conn:
+        cur = await conn.execute(
+            """
+            SELECT secret_id, secret_name, key_version, created_at, updated_at
+            FROM vault_secrets
+            ORDER BY created_at ASC, secret_id ASC
+            LIMIT %s OFFSET %s
+            """,
+            (limit, offset),
         )
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=_INTEGRITY_ERROR_DETAIL,
-        ) from fail
+        rows = await cur.fetchall()
 
-    return results
+    return [
+        SecretMetadataResponse(
+            secret_id=secret_id,
+            secret_name=secret_name,
+            key_version=key_version,
+            created_at=created_at,
+            updated_at=updated_at,
+        )
+        for secret_id, secret_name, key_version, created_at, updated_at in rows
+    ]
 
 
 @router.get("/{secret_id}", response_model=SecretReadResponse)

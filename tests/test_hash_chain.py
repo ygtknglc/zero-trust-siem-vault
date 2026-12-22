@@ -336,7 +336,9 @@ def test_tenants_and_auth_fail_use_independent_chains_and_emit_notify(app_conn, 
             (t2,),
         )
         auth_event_id = uuid.uuid4()
+        signed_at = datetime.now(timezone.utc)
         auth_sig = sign_audit_row_fields(
+            signed_at=signed_at,
             signer="api",
             event_id=auth_event_id,
             tenant_id=None,
@@ -349,8 +351,8 @@ def test_tenants_and_auth_fail_use_independent_chains_and_emit_notify(app_conn, 
             request_id=req_id,
         )
         app_conn.execute(
-            "SELECT log_auth_failure('203.0.113.9', 'bad-bot/1.0', 'abcd1234', %s, %s, %s)",
-            (req_id, auth_sig, auth_event_id),
+            "SELECT log_auth_failure('203.0.113.9', 'bad-bot/1.0', 'abcd1234', %s, %s, %s, %s)",
+            (req_id, auth_sig, auth_event_id, signed_at),
         )
         app_conn.commit()
 
@@ -439,7 +441,7 @@ async def test_api_writes_read_logs_and_commits_failures_across_rollbacks(
     assert single_get.status_code == 200
     single_req_id = uuid.UUID(single_get.headers["X-Request-ID"])
 
-    # 3. List GET with limit=2 -> 2 READ audit logs (one per returned secret!).
+    # 3. List GET -> metadata only, so no READ audit log.
     list_get = await audit_api_client.get("/v1/secrets?limit=2&offset=0", headers=a_admin)
     assert list_get.status_code == 200
     assert len(list_get.json()) == 2
@@ -493,7 +495,7 @@ async def test_api_writes_read_logs_and_commits_failures_across_rollbacks(
             "WHERE request_id = %s ORDER BY chain_seq",
             (list_req_id,),
         ).fetchall()
-        assert list_reads == [("READ", created_ids[0]), ("READ", created_ids[1])]
+        assert list_reads == []
 
         auth_fail_rows = check_conn.execute(
             "SELECT chain_id, tenant_id, action_type, target_resource FROM audit_logs "
@@ -533,7 +535,7 @@ async def test_api_writes_read_logs_and_commits_failures_across_rollbacks(
         # Both Tenant A's and Tenant B's hash chains remain 100% cryptographically valid.
         a_chain = _fetch_chain_rows(check_conn, a_tid)
         b_chain = _fetch_chain_rows(check_conn, b_tid)
-        assert len(a_chain) == 3 + 1 + 2 + 1 + 1  # 3 WRITE + 1 READ + 2 list READ + 1 RBAC + 1 ADMIN
+        assert len(a_chain) == 3 + 1 + 1 + 1  # 3 WRITE + 1 READ + 1 RBAC + 1 ADMIN
         assert len(b_chain) == 1
         _assert_chain_intact(a_chain, a_tid)
         _assert_chain_intact(b_chain, b_tid)
