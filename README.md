@@ -49,7 +49,7 @@ make simulate  # provisions isolated tenants and runs all 13 live attack & Rogue
 Other targets:
 
 ```bash
-make test            # runs all 107 Pytest integration, concurrency, crypto, and SIEM tests
+make test            # runs all 109 Pytest integration, concurrency, crypto, and SIEM tests
 make simulate-short  # CI-length simulator (~5s baseline + all 13 checks)
 make bench           # generates 5M synthetic rows and runs EXPLAIN (ANALYZE, BUFFERS)
 make down            # stops containers and removes DB + anchor volumes
@@ -128,7 +128,7 @@ An unkeyed SHA-256 chain inside PostgreSQL stops unprivileged roles (`vault_app_
 
 1. **History Rewrite (`7c` Demo):** SHA-256 has no secret key. A superuser can delete a row, renumber `chain_seq`, and recompute every subsequent `prev_hash` and `curr_hash`—passing internal Checks 1–3 (`SEQ_GAP`, `PREV_HASH_MISMATCH`, `HASH_MISMATCH`) and row signature Checks 8–9. **Only** Check 4 (`ANCHOR_MISMATCH` against `anchors/anchors.jsonl`, signed by `siem` using `ANCHOR_SIGNING_KEY` which `db` never holds) catches it.
 2. **Replica-Mode Forgery (`7e`):** `SET LOCAL session_replication_role = replica` bypasses triggers without changing `pg_trigger.tgenabled`. Check 8 verifies per-row Ed25519 `app_sig` signed exclusively by `api` (`AUDIT_ROW_SIGNING_KEY`) or `siem` (`SIEM_ROW_SIGNING_KEY`).
-3. **Row Replay Framing (`7f`):** Replaying a genuine row preserves its valid `app_sig`. Per-row `event_id` makes every legitimate signature unique, so Check 9 (`REPLAYED_ROW`) and SIEM's pre-action evidence gate (`EVIDENCE_TAMPERED`) catch duplicates and suppress framing revocations.
+3. **Row Replay Framing (`7f`):** Replaying a genuine row preserves its valid `app_sig`. Per-row `event_id` makes every legitimate signature unique, so Check 9 (`REPLAYED_ROW`) and SIEM's pre-action evidence gate (`EVIDENCE_TAMPERED`) catch duplicates and suppress framing revocations. The signature also covers the writer's `signed_at`, so re-dating genuine rows (moving old reads into the current window) invalidates them.
 
 ### Key Features
 
@@ -157,7 +157,7 @@ Measured on **Apple M3 (8 GB RAM)** running **PostgreSQL 16.16 (aarch64-linux)**
 ### Threat Model & Security Review
 
 - **Threat Model ([docs/threat_model.md](docs/threat_model.md)):** Prevents unauthorized tenant access (`FORCE RLS`), DBA plaintext reads (`VAULT_KEK_*` never in DB), silent ciphertext swaps (AAD `InvalidTag`), and SIEM framing via replayed rows (`EVIDENCE_TAMPERED`). Detects 9 classes of Rogue-DBA tampering (see Known Limitations for the unanchored-tail window and joint `db`+`siem` compromise).
-- **Security Review Log ([docs/security_review.md](docs/security_review.md)):** Documents 15 vulnerabilities discovered and fixed during development (schema-isolated `pgcrypto`, KEK AAD separation, length-prefixed hashing, independent failure-audit commits, `replica`-mode `app_sig`, replay detection, IPv6 `/64` rotation, and bounded-tx lookback), each backed by a regression test.
+- **Security Review Log ([docs/security_review.md](docs/security_review.md)):** Documents 17 vulnerabilities discovered and fixed during development (schema-isolated `pgcrypto`, KEK AAD separation, length-prefixed hashing, independent failure-audit commits, `replica`-mode `app_sig`, replay detection, IPv6 `/64` rotation, bounded-tx lookback, signed event time, and value-free listing), each backed by a regression test.
 
 ### Design Decisions & Trade-Offs
 
@@ -173,6 +173,9 @@ Measured on **Apple M3 (8 GB RAM)** running **PostgreSQL 16.16 (aarch64-linux)**
 - Unanchored tail rows written within `< ANCHOR_INTERVAL_SECONDS` (default `60s`) can be truncated before the next anchor tick.
 - `vault_app_role` enforces `MAX_TX_SECONDS = 30s` (`idle_in_transaction_session_timeout` + `statement_timeout`) so time-based SIEM lookback never misses late commits.
 - Behind a reverse proxy, Uvicorn must enable trusted-proxy headers (`--proxy-headers --forwarded-allow-ips=...`) so `BLOCK_IP` targets real client IPs rather than the proxy.
+- A row is rejected if `created_at` differs from its signed `signed_at` by more than 5 seconds, so `api`, `siem` and `db` clocks must be in sync. A rogue DBA can still shift rows within that margin.
+- Listing secrets returns names and metadata only and is not audited; reading a value (`GET /v1/secrets/{id}`) is.
+- The database schema is created on first start only. A volume from an earlier version needs `make down` (deletes its data) before `make up`.
 
 ### Project Structure
 
@@ -191,7 +194,7 @@ zero-trust-siem-vault/
 │   └── siem/                       # worker, rules, queries, response, verifier, anchor, chain_hash
 ├── simulator/attack_scenarios.py   # 13-scenario live attack & Rogue-DBA simulator
 ├── docs/                           # architecture_and_eer, threat_model, security_review, detection_rules, PROJECT_SPEC
-└── tests/                          # 107 Pytest tests across F1–F7
+└── tests/                          # 109 Pytest tests across F1–F7
 ```
 
 ## License

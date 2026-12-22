@@ -105,7 +105,7 @@ This document describes the deterministic detection rules implemented in the Zer
 ## 9. `EVIDENCE_TAMPERED`
 - **Severity:** `CRITICAL`
 - **Default Threshold:** `1` forged or replayed (`app_sig`) row inside a candidate SIEM detection window.
-- **Detection Logic:** Before taking any automated response (`REVOKE_API_KEY` or `BLOCK_IP`), `backend/app/siem/response.py` verifies every candidate row's Ed25519 `app_sig` (`AUDIT_ROW_PUBLIC_KEY` / `SIEM_ROW_PUBLIC_KEY`) and checks `DISTINCT app_sig` uniqueness both within the window and against prior `audit_logs` rows.
+- **Detection Logic:** Before taking any automated response (`REVOKE_API_KEY` or `BLOCK_IP`), `backend/app/siem/response.py` verifies every candidate row's Ed25519 `app_sig` (`AUDIT_ROW_PUBLIC_KEY` / `SIEM_ROW_PUBLIC_KEY`), that `created_at` is within 5s of the signed `signed_at`, and checks `DISTINCT app_sig` uniqueness both within the window and against prior `audit_logs` rows.
 - **MITRE ATT&CK / OWASP:**
   - MITRE: `T1565.001` (Stored Data Manipulation)
 - **Active Response:** `SUPPRESSED_TAMPERED_EVIDENCE` — suppresses the destructive automated action so a rogue DBA cannot frame an innocent API key or IP via replica-mode replay/forgery, and emits a `CRITICAL` alert.

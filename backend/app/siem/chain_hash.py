@@ -7,11 +7,13 @@ the SIEM active-response writer, and the SIEM 9-point chain verifier.
 Each signed row binds:
   - `signer` (`'api'` signed with `AUDIT_ROW_SIGNING_KEY`, or `'siem'` signed with `SIEM_ROW_SIGNING_KEY`)
   - `event_id` (a fresh per-row UUIDv4 so two legitimate rows NEVER produce identical deterministic Ed25519 signatures)
-  - the 8 application event columns.
+  - the 8 application event columns
+  - `signed_at`, the writer's clock: a row whose `created_at` drifts from it by more than
+    `MAX_SIGNING_SKEW` is rejected, so genuine old events cannot be re-dated to look like new ones.
 """
 import base64
 import binascii
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import hashlib
 from ipaddress import IPv4Address, IPv4Interface, IPv6Address, IPv6Interface, ip_interface
 import os
@@ -32,7 +34,9 @@ SYSTEM_CHAIN_ID = UUID("00000000-0000-0000-0000-000000000000")
 
 ED25519_KEY_BYTES = 32
 ED25519_SIG_BYTES = 64
-ROW_SIG_DOMAIN_PREFIX = b"ZEROVAULT_AUDIT_ROW_V2|"
+ROW_SIG_DOMAIN_PREFIX = b"ZEROVAULT_AUDIT_ROW_V3|"
+# Allowed gap between the writer's `signed_at` and the database's `created_at` (network + clock drift).
+MAX_SIGNING_SKEW = timedelta(seconds=5)
 _IPV4_COMPAT_V6_RE = re.compile(r"^::(\d{1,3}(?:\.\d{1,3}){3})(?:/\d+)?$")
 
 SignerType = Literal["api", "siem"]
@@ -240,8 +244,9 @@ def canonicalize_row_signature_payload(
     ip_host: str | None = None,
     user_agent: str | None,
     request_id: UUID | str | None,
+    signed_at: datetime,
 ) -> bytes:
-    """Domain-separated canonical payload for Ed25519 `app_sig` over signer + event_id + 8 fields."""
+    """Domain-separated canonical payload for Ed25519 `app_sig` over signer + event_id + 8 fields + signed_at."""
     if signer not in ("api", "siem"):
         raise ValueError(f"Unsupported signer: {signer!r}")
     fields: tuple[str | None, ...] = (
@@ -255,6 +260,7 @@ def canonicalize_row_signature_payload(
         _resolve_ip_field(ip_address, ip_host),
         user_agent,
         _uuid_str(request_id),
+        format_utc_timestamp(signed_at),
     )
     return ROW_SIG_DOMAIN_PREFIX + b"|".join(encode_canonical_field(f) for f in fields)
 
@@ -292,6 +298,7 @@ def sign_audit_row_fields(
     ip_host: str | None = None,
     user_agent: str | None,
     request_id: UUID | str | None,
+    signed_at: datetime,
     signer: SignerType = "api",
     signing_key: Ed25519PrivateKey | None = None,
 ) -> bytes:
@@ -317,6 +324,7 @@ def sign_audit_row_fields(
         ip_host=ip_host,
         user_agent=user_agent,
         request_id=request_id,
+        signed_at=signed_at,
     )
     return priv.sign(payload)
 
@@ -336,6 +344,8 @@ def verify_audit_row_signature(
     ip_host: str,
     user_agent: str | None,
     request_id: UUID | str | None,
+    signed_at: datetime | None,
+    created_at: datetime,
 ) -> bool:
     """Verify a row's `app_sig` selecting `AUDIT_ROW_PUBLIC_KEY` or `SIEM_ROW_PUBLIC_KEY` by `signer`."""
     if (
@@ -343,6 +353,8 @@ def verify_audit_row_signature(
         or len(app_sig) != ED25519_SIG_BYTES
         or event_id is None
         or signer not in ("api", "siem")
+        or signed_at is None
+        or abs(created_at - signed_at) > MAX_SIGNING_SKEW
     ):
         return False
 
@@ -358,6 +370,7 @@ def verify_audit_row_signature(
         ip_host=ip_host,
         user_agent=user_agent,
         request_id=request_id,
+        signed_at=signed_at,
     )
     try:
         selected_pub.verify(bytes(app_sig), payload)

@@ -180,7 +180,7 @@ Tüm PK'ler `uuid` (`gen_random_uuid()`), zamanlar `timestamptz`.
 - `action_type text CHECK (IN ('READ','WRITE','DELETE','AUTH_FAIL','POLICY_VIOLATION','ADMIN'))`
 - `target_resource text`, `ip_address inet NOT NULL`, `user_agent text`
 - `request_id uuid` (korelasyon için)
-- `app_sig bytea` (API katmanının `AUDIT_ROW_SIGNING_KEY` Ed25519 özel anahtarıyla satır alanları üzerinden ürettiği gerçeklik imzası)
+- `app_sig bytea` (API katmanının `AUDIT_ROW_SIGNING_KEY` Ed25519 özel anahtarıyla satır alanları ve `signed_at` üzerinden ürettiği gerçeklik imzası; `created_at` ile fark 5 saniyeyi aşarsa satır sahte sayılır)
 - `prev_hash bytea NOT NULL`, `curr_hash bytea NOT NULL`
 - `created_at timestamptz NOT NULL DEFAULT clock_timestamp()`
 - `PRIMARY KEY (log_id, created_at)` (partition key PK'de olmak zorunda)
@@ -374,7 +374,7 @@ async def tenant_transaction(tenant_id: UUID):
 |---|---|---|---|
 | POST | `/v1/secrets` | tenant_admin, developer | WRITE |
 | GET | `/v1/secrets/{id}` | tümü (auditor hariç) | READ |
-| GET | `/v1/secrets?limit=&offset=` | tümü (auditor hariç) | **dönen her sır için bir READ** |
+| GET | `/v1/secrets?limit=&offset=` | tümü (auditor hariç) | yalnızca ad ve meta veri döner; READ yazılmaz (değer `/v1/secrets/{id}` ile okunur) |
 | PUT | `/v1/secrets/{id}` | tenant_admin, developer | WRITE |
 | DELETE | `/v1/secrets/{id}` | tenant_admin | DELETE |
 | GET | `/v1/audit` | auditor, tenant_admin | READ (kendi kiracısı) |

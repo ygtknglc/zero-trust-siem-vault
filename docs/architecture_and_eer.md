@@ -123,6 +123,7 @@ erDiagram
         uuid event_id
         text signer
         bytea app_sig
+        timestamptz signed_at
         bytea prev_hash
         bytea curr_hash
     }

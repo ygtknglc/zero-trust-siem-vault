@@ -378,7 +378,8 @@ def _verify_single_chain(
                curr_hash,
                signer,
                event_id,
-               app_sig
+               app_sig,
+               signed_at
         FROM audit_logs
         WHERE chain_id = %s
           AND chain_seq >= %s
@@ -440,6 +441,7 @@ def _verify_single_chain(
             signer,
             event_id,
             app_sig_raw,
+            signed_at,
         ) = row
         seq_int = int(c_seq)
         log_id_int = int(log_id)
@@ -553,6 +555,8 @@ def _verify_single_chain(
             ip_host=ip_host,
             user_agent=user_agent,
             request_id=request_id,
+            signed_at=signed_at,
+            created_at=created_at,
         )
         if not sig_ok:
             violations.append(
@@ -566,7 +570,7 @@ def _verify_single_chain(
                     found_hash=app_sig_bytes.hex() if app_sig_bytes is not None else None,
                     dedup_key=f"{chain_id}|FORGED_ROW|{seq_int}",
                     detail=(
-                        f"Missing or invalid Ed25519 row signature (signer={signer!r}) at "
+                        f"Missing or invalid Ed25519 row signature, or re-dated row (signer={signer!r}), at "
                         f"log_id={log_id} (chain_seq={seq_int})"
                     ),
                 )

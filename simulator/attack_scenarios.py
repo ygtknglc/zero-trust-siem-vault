@@ -607,7 +607,15 @@ def run_simulation(*, short_mode: bool = False) -> int:
             dump_resp = user_client.get(
                 "/v1/secrets?limit=50&offset=0", headers={"X-API-Key": exfil_key}
             )
-            dumped_count = len(dump_resp.json()) if dump_resp.status_code == 200 else 0
+            listed = dump_resp.json() if dump_resp.status_code == 200 else []
+            # The list carries no values, so an exfiltrator has to read secrets one by one.
+            dumped_count = sum(
+                user_client.get(
+                    f"/v1/secrets/{item['secret_id']}", headers={"X-API-Key": exfil_key}
+                ).status_code
+                == 200
+                for item in listed
+            )
 
         exfil_alert, exfil_lat = _poll_until(
             lambda: su.execute(
@@ -709,11 +717,9 @@ def run_simulation(*, short_mode: bool = False) -> int:
             # renumbering, max(chain_seq) == anchored_seq (Check 5 TRUNCATION stays clean!).
             _seed_secrets(user_client, world["dba_7c"].actors["developer"].raw_key, "post7c", 1)
             # 7f: perform 1 genuine READ via API (well below threshold=5).
-            f_list = user_client.get(
-                "/v1/secrets?limit=1&offset=0",
-                headers={"X-API-Key": world["dba_7f"].actors["developer"].raw_key},
-            ).json()
-            _ = f_list
+            f_key = {"X-API-Key": world["dba_7f"].actors["developer"].raw_key}
+            f_first = user_client.get("/v1/secrets?limit=1&offset=0", headers=f_key).json()[0]
+            user_client.get(f"/v1/secrets/{f_first['secret_id']}", headers=f_key).raise_for_status()
 
         # --- Attack 7a: middle row DELETE -> SEQ_GAP
         del_seq_7a = anchored_map[t7a_id] + 2
@@ -827,6 +833,7 @@ def run_simulation(*, short_mode: bool = False) -> int:
                 ip_host=user_ip,
                 user_agent="rogue-dba",
                 request_id=forged_req,
+                signed_at=forged_ts,
             )
         )
         forged_curr = compute_entry_hash(
@@ -885,7 +892,7 @@ def run_simulation(*, short_mode: bool = False) -> int:
             """
             SELECT tenant_id, actor_id, api_key_id, action_type, target_resource,
                    pg_catalog.host(ip_address) AS ip_host, user_agent, request_id,
-                   signer, event_id, app_sig
+                   signer, event_id, app_sig, signed_at
             FROM audit_logs
             WHERE chain_id = %s AND action_type = 'READ'
             ORDER BY chain_seq DESC LIMIT 1
@@ -926,9 +933,9 @@ def run_simulation(*, short_mode: bool = False) -> int:
                         INSERT INTO audit_logs (
                             chain_id, chain_seq, tenant_id, actor_id, api_key_id, action_type,
                             target_resource, ip_address, user_agent, request_id,
-                            signer, event_id, app_sig, prev_hash, curr_hash, created_at
+                            signer, event_id, app_sig, prev_hash, curr_hash, created_at, signed_at
                         )
-                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                         """,
                         (
                             t7f_id,
@@ -947,6 +954,7 @@ def run_simulation(*, short_mode: bool = False) -> int:
                             cur_hash_7f,
                             rep_curr,
                             rep_ts,
+                            src_7f["signed_at"],
                         ),
                     )
                     cur_hash_7f = rep_curr
