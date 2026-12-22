@@ -1,25 +1,41 @@
-# ZeroVault
+<h1 align="center">Zero Trust SIEM Vault</h1>
 
-[![ZeroVault CI](https://github.com/ygtknglc/zero-trust-siem-vault/actions/workflows/ci.yml/badge.svg)](https://github.com/ygtknglc/zero-trust-siem-vault/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+<p align="center">
+  <b>A digital safe that notices tampering.</b><br>
+  It stores passwords and keys in encrypted form, logs every access,<br>
+  and raises an alarm if someone changes the log, even a database administrator.
+</p>
 
-Zero-Trust multi-tenant secrets vault with application-layer AES-256-GCM envelope encryption, a tamper-evident PostgreSQL SHA-256 audit hash chain backed by Ed25519 row signatures and external anchoring, and a deterministic `LISTEN/NOTIFY` active SIEM. Designed so that even a rogue PostgreSQL superuser cannot read secrets, silently rewrite history, or frame innocent users.
+<p align="center"><b>English</b> · <a href="README.tr.md">Türkçe</a></p>
 
----
+<p align="center">
+  <a href="https://github.com/ygtknglc/zero-trust-siem-vault/actions/workflows/ci.yml"><img src="https://github.com/ygtknglc/zero-trust-siem-vault/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"></a>
+</p>
 
-## Architecture
+<p align="center"><img src="docs/images/hero.jpg" width="850" alt="Four linked records; the third was edited, which breaks the chain and raises an alert"></p>
 
-```mermaid
-flowchart LR
-    Client["Client / Simulator\n(distinct non-allowlisted IPs)"] --> API["api (FastAPI, vault_app_role)\nVAULT_KEK_V* + AUDIT_ROW_SIGNING_KEY"]
-    API -->|"RLS + FORCE RLS\ncolumn-restricted INSERT"| DB[("db (PostgreSQL 16)\nvault_owner owns tables,\nchain_head FOR UPDATE + NOTIFY")]
-    DB -->|"LISTEN audit_events"| SIEM["siem (siem_worker_role)\nSIEM_ROW_SIGNING_KEY + ANCHOR_SIGNING_KEY\n(zero access to vault_secrets)"]
-    SIEM -->|"fsync append-only"| Anchors[("anchors volume\nanchors.jsonl")]
-```
+## What it does
 
-Full EER, role/key separation matrix, and sequence diagrams: [docs/architecture_and_eer.md](docs/architecture_and_eer.md).
+<table>
+  <tr>
+    <td width="33%" valign="top"><img src="docs/images/lock.jpg" alt="A password becomes unreadable text"><br><b>Locks secrets</b><br>Passwords and keys are encrypted before they reach the database. Someone who opens the database sees only unreadable text.</td>
+    <td width="33%" valign="top"><img src="docs/images/separate.jpg" alt="Company B cannot open the data of company A"><br><b>Keeps customers apart</b><br>Several companies can share one vault, but each can open only its own secrets.</td>
+    <td width="33%" valign="top"><img src="docs/images/watch.jpg" alt="Odd behavior leads to blocked access"><br><b>Watches and reacts</b><br>If someone guesses keys or downloads too much at once, their access is cut off automatically.</td>
+  </tr>
+</table>
 
----
+**What does the name mean?** *Zero trust* means nobody is trusted by default, not even the database administrator. A *SIEM* is a security monitor: it reads the log of events and reacts to suspicious ones.
+
+## How does it notice tampering?
+
+Think of a notebook where every page carries a fingerprint of the page before it. Change or tear out a page, and the fingerprints no longer match. A clever attacker could recalculate all of them, so the vault also keeps signed copies of the fingerprints outside the database. Those copies give the change away.
+
+## Does it really work?
+
+The project attacks itself to find out. One command runs 13 checks, including guessing keys, reaching for another company's secrets, bulk downloads and a dishonest administrator editing the log. All 13 pass in the recorded run below.
+
+It is not unbeatable. For example, someone who takes over both the database and the monitor at the same time can hide their tracks, and the newest records are exposed for up to about a minute. See [Known Limitations](#known-limitations).
 
 ## Quick Start
 
@@ -43,19 +59,37 @@ make down            # stops containers and removes DB + anchor volumes
 
 ---
 
-## Live Attack Simulator Output
+## Technical details
 
-![ZeroVault Attack Simulator Demo](docs/demo.gif)
+Zero-Trust multi-tenant secrets vault with application-layer AES-256-GCM envelope encryption, a tamper-evident PostgreSQL SHA-256 audit hash chain backed by Ed25519 row signatures and external anchoring, and a deterministic `LISTEN/NOTIFY` active SIEM. Designed so that even a rogue PostgreSQL superuser cannot read secrets, silently rewrite history, or frame innocent users.
+
+### Architecture
+
+```mermaid
+flowchart LR
+    Client["Client / Simulator\n(distinct non-allowlisted IPs)"] --> API["api (FastAPI, vault_app_role)\nVAULT_KEK_V* + AUDIT_ROW_SIGNING_KEY"]
+    API -->|"RLS + FORCE RLS\ncolumn-restricted INSERT"| DB[("db (PostgreSQL 16)\nvault_owner owns tables,\nchain_head FOR UPDATE + NOTIFY")]
+    DB -->|"LISTEN audit_events"| SIEM["siem (siem_worker_role)\nSIEM_ROW_SIGNING_KEY + ANCHOR_SIGNING_KEY\n(zero access to vault_secrets)"]
+    SIEM -->|"fsync append-only"| Anchors[("anchors volume\nanchors.jsonl")]
+```
+
+Full EER, role/key separation matrix, and sequence diagrams: [docs/architecture_and_eer.md](docs/architecture_and_eer.md).
+
+### Live Attack Simulator Output
+
+![Zero Trust SIEM Vault attack simulator demo](docs/demo.gif)
 
 `make simulate` executes 13 live scenarios (normal traffic baseline, brute-force, credential stuffing, cross-tenant BOLA probe, mass exfiltration, 6 Rogue-DBA database tampering attacks, and DBA ciphertext blindness + AAD swap) and exits non-zero if any check fails:
 
+The recording was made under the project's earlier name, ZeroVault.
+
 ```text
 ╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│  ZeroVault — Zero-Trust Vault & Active SIEM Attack Simulator                                               │
+│  Zero Trust SIEM Vault — Attack Simulator                                                                  │
 │  Mode: FULL (~30s traffic)   |   User IP: 172.28.10.2   |   Attacker IPs: 172.28.20.2, 172.28.21.2         │
 ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ...
-                        ZeroVault Attack Simulation Summary (Forensic Data Preserved)                         
+                        Zero Trust SIEM Vault Attack Simulation Summary (Forensic Data Preserved)                         
 ╭────┬──────────────────────────────────┬─────────────────────────┬───────────────────────┬────────┬─────────╮
 │ #  │ Scenario                         │ Expected                │ Observed              │ Detect │ Result  │
 ├────┼──────────────────────────────────┼─────────────────────────┼───────────────────────┼────────┼─────────┤
@@ -88,9 +122,7 @@ make down            # stops containers and removes DB + anchor volumes
 ALL 13/13 SCENARIOS PASSED.
 ```
 
----
-
-## Why Hash Chains Alone Are Not Enough
+### Why Hash Chains Alone Are Not Enough
 
 An unkeyed SHA-256 chain inside PostgreSQL stops unprivileged roles (`vault_app_role`), which have no `UPDATE`/`DELETE` grants. Against a **Rogue DBA / compromised superuser**, internal hash chains fail without external cryptography:
 
@@ -98,18 +130,14 @@ An unkeyed SHA-256 chain inside PostgreSQL stops unprivileged roles (`vault_app_
 2. **Replica-Mode Forgery (`7e`):** `SET LOCAL session_replication_role = replica` bypasses triggers without changing `pg_trigger.tgenabled`. Check 8 verifies per-row Ed25519 `app_sig` signed exclusively by `api` (`AUDIT_ROW_SIGNING_KEY`) or `siem` (`SIEM_ROW_SIGNING_KEY`).
 3. **Row Replay Framing (`7f`):** Replaying a genuine row preserves its valid `app_sig`. Per-row `event_id` makes every legitimate signature unique, so Check 9 (`REPLAYED_ROW`) and SIEM's pre-action evidence gate (`EVIDENCE_TAMPERED`) catch duplicates and suppress framing revocations.
 
----
-
-## Key Features
+### Key Features
 
 - **Multi-Tenant Isolation:** `ENABLE` + `FORCE ROW LEVEL SECURITY` on all tenant tables, parameterized `set_config(..., true)` per transaction, `SECURITY DEFINER` `lookup_api_key()` and `secret_exists()`.
 - **Envelope Encryption & KEK Rotation:** AES-256-GCM with per-secret 32-byte DEKs, binary AAD (`tenant_id || secret_id` for data; `tenant_id || secret_id || uint32_be(kek_version)` for DEK wrapping), and zero-reencryption batch rotation via `vault_kms_role` (`python -m app.cli.rotate_kek`).
 - **Tamper-Evident Audit Chain:** Monthly declarative partitions, length-prefixed canonical serialization, per-tenant `chain_head` `FOR UPDATE` serialization, 9-point verifier (`--full` and incremental), and hash-chained external Ed25519 anchors.
 - **Deterministic Active SIEM:** 9 seeded rules ([docs/detection_rules.md](docs/detection_rules.md)), `LISTEN/NOTIFY` + time-bounded lookback (`MAX_TX_SECONDS = 30s`), IPv4 `/32` + IPv6 `/64` GiST blocking, pre-action Ed25519 evidence verification, and `DRY_RUN` / `SIEM_IP_ALLOWLIST` controls.
 
----
-
-## 5M-Row PostgreSQL Benchmark (`make bench`)
+### 5M-Row PostgreSQL Benchmark (`make bench`)
 
 Measured on **Apple M3 (8 GB RAM)** running **PostgreSQL 16.16 (aarch64-linux)** against **5,000,000** synthetic rows across 6 monthly partitions (`bench.audit_logs`, trigger-free twin of `public.audit_logs`, ~85% `READ`, ~10% `WRITE`, ~4% `AUTH_FAIL`, ~1% `POLICY_VIOLATION`). Every measurement runs `VACUUM (ANALYZE)` beforehand, forces the target plan via `SET LOCAL`, warms caches once, and reports the **warm 5-run median**. Raw plans: [database/benchmarks/results/02_explain_analyze.txt](database/benchmarks/results/02_explain_analyze.txt).
 
@@ -126,25 +154,19 @@ Measured on **Apple M3 (8 GB RAM)** running **PostgreSQL 16.16 (aarch64-linux)**
 
 > **BRIN vs B-Tree & `EXFIL_BURST` Trade-offs:** BRIN's primary advantage is **storage footprint (`200 kB` vs `34 MB` B-Tree — 170× smaller)**, whereas B-Tree leads on narrow point/1-hour range query speed (`0.280 ms` vs `22.518 ms`). Increasing `work_mem` to `64MB` on `EXFIL_BURST` halves temporary disk spill (`77,026` → `38,456` temp blocks), though under constrained Docker memory it triggered host memory pressure (`10.20 s` vs `4.36 s`); total latency remains bounded by scanning/sorting `READ` rows across all partitions for the 1-minute `OVER (...)` window.
 
----
-
-## Threat Model & Security Review
+### Threat Model & Security Review
 
 - **Threat Model ([docs/threat_model.md](docs/threat_model.md)):** Prevents unauthorized tenant access (`FORCE RLS`), DBA plaintext reads (`VAULT_KEK_*` never in DB), silent ciphertext swaps (AAD `InvalidTag`), and SIEM framing via replayed rows (`EVIDENCE_TAMPERED`). Detects 9 classes of Rogue-DBA tampering (see Known Limitations for the unanchored-tail window and joint `db`+`siem` compromise).
 - **Security Review Log ([docs/security_review.md](docs/security_review.md)):** Documents 15 vulnerabilities discovered and fixed during development (schema-isolated `pgcrypto`, KEK AAD separation, length-prefixed hashing, independent failure-audit commits, `replica`-mode `app_sig`, replay detection, IPv6 `/64` rotation, and bounded-tx lookback), each backed by a regression test.
 
----
-
-## Design Decisions & Trade-Offs
+### Design Decisions & Trade-Offs
 
 - **Raw SQL (`psycopg 3`) over ORMs:** Explicit control over `set_config(..., true)`, `FOR UPDATE`, `LATERAL` queries, GiST `inet_ops` CIDR matching, and `LISTEN/NOTIFY`.
 - **Per-tenant hash chains + `chain_head` `FOR UPDATE`:** Eliminates cross-tenant lock contention while strictly matching commit order to `chain_seq` order per chain.
 - **SHA-256 + `hmac.compare_digest` for API keys (vs bcrypt):** API keys carry 192 bits of entropy, so fast constant-time SHA-256 lookup avoids CPU DoS on authenticated endpoints.
 - **Application-layer `READ` auditing:** PostgreSQL has no `SELECT` trigger; `READ` audits commit inside the same transaction as secret retrieval (`pgaudit` is noted as a complementary production option).
 
----
-
-## Known Limitations
+### Known Limitations
 
 - Compromising `api` exposes active KEKs and `AUDIT_ROW_SIGNING_KEY` (already-anchored history remains protected by `siem`).
 - Compromising both `db` and `siem` (`anchors` volume + `ANCHOR_SIGNING_KEY`) simultaneously defeats external anchoring (mitigated in production via WORM / S3 Object Lock).
@@ -152,9 +174,7 @@ Measured on **Apple M3 (8 GB RAM)** running **PostgreSQL 16.16 (aarch64-linux)**
 - `vault_app_role` enforces `MAX_TX_SECONDS = 30s` (`idle_in_transaction_session_timeout` + `statement_timeout`) so time-based SIEM lookback never misses late commits.
 - Behind a reverse proxy, Uvicorn must enable trusted-proxy headers (`--proxy-headers --forwarded-allow-ips=...`) so `BLOCK_IP` targets real client IPs rather than the proxy.
 
----
-
-## Project Structure
+### Project Structure
 
 ```text
 zero-trust-siem-vault/
@@ -173,8 +193,6 @@ zero-trust-siem-vault/
 ├── docs/                           # architecture_and_eer, threat_model, security_review, detection_rules, PROJECT_SPEC
 └── tests/                          # 107 Pytest tests across F1–F7
 ```
-
----
 
 ## License
 

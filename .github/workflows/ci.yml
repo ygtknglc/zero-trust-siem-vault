@@ -1,4 +1,4 @@
-name: ZeroVault CI
+name: Zero Trust SIEM Vault CI
 
 on:
   push:

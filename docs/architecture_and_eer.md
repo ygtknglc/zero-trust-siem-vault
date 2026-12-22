@@ -2,7 +2,7 @@
 
 ## 1. Component Architecture & Key Isolation
 
-ZeroVault enforces strict **key and privilege separation** across containers and PostgreSQL roles so that compromising any single layer does not expose both secret plaintexts and audit integrity.
+Zero Trust SIEM Vault enforces strict **key and privilege separation** across containers and PostgreSQL roles so that compromising any single layer does not expose both secret plaintexts and audit integrity.
 
 ```mermaid
 flowchart LR

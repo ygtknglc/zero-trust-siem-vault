@@ -1,6 +1,6 @@
-# ZeroVault SIEM Detection Rules
+# Zero Trust SIEM Vault Detection Rules
 
-This document describes the deterministic detection rules implemented in the ZeroVault SIEM engine (`backend/app/siem/queries.py` and `backend/app/siem/response.py`), seeded in `database/init/06_seed_detection_rules.sql`.
+This document describes the deterministic detection rules implemented in the Zero Trust SIEM Vault engine (`backend/app/siem/queries.py` and `backend/app/siem/response.py`), seeded in `database/init/06_seed_detection_rules.sql`.
 
 ---
 
