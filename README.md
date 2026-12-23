@@ -169,7 +169,7 @@ Measured on **Apple M3 (8 GB RAM)** running **PostgreSQL 16.16 (aarch64-linux)**
 ### Known Limitations
 
 - Compromising `api` exposes active KEKs and `AUDIT_ROW_SIGNING_KEY` (already-anchored history remains protected by `siem`).
-- Compromising both `db` and `siem` (`anchors` volume + `ANCHOR_SIGNING_KEY`) simultaneously defeats external anchoring (mitigated in production via WORM / S3 Object Lock).
+- Compromising both `db` and `siem` (`anchors` volume + `ANCHOR_SIGNING_KEY`) simultaneously defeats external anchoring, unless the write-once copy is on: set `ANCHOR_S3_BUCKET` to a bucket created with S3 Object Lock and each signed line is also stored there in COMPLIANCE mode; `python -m app.siem.mirror` (in the `siem` container) reports any line that no longer matches, and the SIEM logs it as critical. Tested against an in-memory S3 (moto), not against a real S3 service.
 - Unanchored tail rows written within `< ANCHOR_INTERVAL_SECONDS` (default `60s`) can be truncated before the next anchor tick.
 - `vault_app_role` enforces `MAX_TX_SECONDS = 30s` (`idle_in_transaction_session_timeout` + `statement_timeout`) so time-based SIEM lookback never misses late commits.
 - Behind a reverse proxy, Uvicorn must enable trusted-proxy headers (`--proxy-headers --forwarded-allow-ips=...`) so `BLOCK_IP` targets real client IPs rather than the proxy.

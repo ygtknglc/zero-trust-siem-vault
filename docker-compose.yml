@@ -101,6 +101,13 @@ services:
       RULE_DEBOUNCE_SECONDS: ${RULE_DEBOUNCE_SECONDS:-1}
       ANCHOR_FILE_PATH: /var/lib/zerovault/anchors/anchors.jsonl
       ANCHOR_INTERVAL_SECONDS: ${ANCHOR_INTERVAL_SECONDS:-60}
+      # Optional write-once copy of the anchor log (S3 Object Lock); empty bucket means off.
+      ANCHOR_S3_BUCKET: ${ANCHOR_S3_BUCKET:-}
+      ANCHOR_S3_ENDPOINT: ${ANCHOR_S3_ENDPOINT:-}
+      ANCHOR_S3_RETAIN_DAYS: ${ANCHOR_S3_RETAIN_DAYS:-365}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-us-east-1}
       VERIFY_INTERVAL_SECONDS: ${VERIFY_INTERVAL_SECONDS:-30}
       FULL_VERIFY_INTERVAL_SECONDS: ${FULL_VERIFY_INTERVAL_SECONDS:-300}
     command: ["python", "-m", "app.siem.worker"]

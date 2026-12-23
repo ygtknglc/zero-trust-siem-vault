@@ -18,6 +18,7 @@ import time
 import psycopg
 
 from app.core.config import get_settings
+from app.siem import mirror
 from app.siem.anchor import anchor_once, load_public_key, load_signing_key
 from app.siem.chain_hash import (
     load_row_public_key,
@@ -199,6 +200,14 @@ def run_loop(
                         logger.info("Anchored %d updated chain(s)", len(written))
                 except Exception:
                     logger.exception("Error during chain anchoring")
+                # Separate from anchoring: an unreachable copy must not stop it, and the next pass catches up.
+                try:
+                    if target := mirror.configured():
+                        mirror.sync(target_anchor_file, *target)
+                        for problem in mirror.check(target_anchor_file, target[0], target[1]):
+                            logger.critical("Anchor mirror mismatch: %s", problem)
+                except Exception:
+                    logger.exception("Error while copying anchors to the write-once store")
                 next_anchor = time.monotonic() + anchor_interval
 
             if stop_when is not None and stop_when():
