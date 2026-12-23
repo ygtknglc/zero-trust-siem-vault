@@ -31,6 +31,8 @@
 
 Her sayfasında bir önceki sayfanın parmak izi olan bir defter düşünün. Bir sayfayı değiştirir veya koparırsanız parmak izleri tutmaz. Zeki bir saldırgan hepsini yeniden hesaplayabilir. Bu yüzden kasa, parmak izlerinin imzalı kopyalarını veritabanının dışında da saklar. Değişikliği bu kopyalar ele verir.
 
+İsterseniz imzalı kayıtların bir kopyası silinemez depoda da tutulur (`ANCHOR_S3_BUCKET`, S3 Object Lock). Veritabanını ve SIEM'i birlikte ele geçiren biri dosyayı yeniden yazsa bile bu kopyayla uyuşmaz. Bellek içi bir S3 taklidiyle (moto) denendi, gerçek bir S3 hizmetiyle denenmedi.
+
 ## Gerçekten işe yarıyor mu?
 
 Proje bunu görmek için kendine saldırır. Tek bir komut 13 kontrol çalıştırır: anahtar tahmin etme, başka şirketin bilgilerine uzanma, toplu indirme ve kayıtları değiştiren dürüst olmayan bir yönetici de bunların içinde. Kayıtlı denemede 13 kontrolün hepsi geçti.
