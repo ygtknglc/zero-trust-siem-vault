@@ -70,3 +70,10 @@ def test_lines_not_yet_copied_are_not_an_alarm(s3, tmp_path):
     mirror.sync(log, s3, BUCKET, retain_days=30)
     write(log, "one", "two")
     assert mirror.check(log, s3, BUCKET) == []
+
+
+def test_unchanged_lines_are_checked_without_downloading_them(s3, tmp_path, monkeypatch):
+    log = write(tmp_path / "anchors.jsonl", "one", "two")
+    mirror.sync(log, s3, BUCKET, retain_days=30)
+    monkeypatch.setattr(s3, "get_object", lambda **kwargs: pytest.fail("downloaded an unchanged line"))
+    assert mirror.check(log, s3, BUCKET) == []

@@ -8,6 +8,7 @@ Set `ANCHOR_S3_BUCKET` (a bucket created with Object Lock), and optionally `ANCH
 and `ANCHOR_S3_RETAIN_DAYS`; credentials are the usual AWS ones. `python -m app.siem.mirror`
 compares the file with the copy and exits 1 if they disagree.
 """
+import hashlib
 import os
 import sys
 from datetime import datetime, timedelta, timezone
@@ -29,18 +30,18 @@ def _lines(anchor_file: Path) -> list[str]:
     return [line for line in anchor_file.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
-def _first_versions(client: Any, bucket: str) -> dict[str, str]:
-    """Key to the id of its oldest version: a later upload must not stand in for the original."""
-    oldest: dict[str, tuple[datetime, int, str]] = {}
+def _first_versions(client: Any, bucket: str) -> dict[str, tuple[str, str]]:
+    """Key to the id and ETag of its oldest version: a later upload must not stand in for the original."""
+    oldest: dict[str, tuple[datetime, int, str, str]] = {}
     seen = 0
     for page in client.get_paginator("list_object_versions").paginate(Bucket=bucket, Prefix=PREFIX):
         for version in page.get("Versions", []):
             seen += 1
             # S3 lists a key's versions newest first, which settles equal timestamps.
-            rank = (version["LastModified"], -seen, version["VersionId"])
+            rank = (version["LastModified"], -seen, version["VersionId"], version["ETag"].strip('"'))
             if version["Key"] not in oldest or rank < oldest[version["Key"]]:
                 oldest[version["Key"]] = rank
-    return {key: rank[2] for key, rank in oldest.items()}
+    return {key: (rank[2], rank[3]) for key, rank in oldest.items()}
 
 
 def sync(anchor_file: Path, client: Any, bucket: str, retain_days: int) -> int:
@@ -63,10 +64,14 @@ def check(anchor_file: Path, client: Any, bucket: str) -> list[str]:
     """Differences between the file and the locked copy; empty when they agree."""
     lines = _lines(anchor_file)
     problems = []
-    for key, version in sorted(_first_versions(client, bucket).items()):
+    for key, (version, etag) in sorted(_first_versions(client, bucket).items()):
         number = int(key.removeprefix(PREFIX).removesuffix(".json"))
         if number > len(lines):
             problems.append(f"line {number} is in the locked copy but missing from the file")
+            continue
+        # The listing's ETag is the body's MD5, so an unchanged line needs no download. Buckets with
+        # KMS encryption use another ETag; those lines are fetched and compared.
+        if etag == hashlib.md5(lines[number - 1].encode("utf-8"), usedforsecurity=False).hexdigest():
             continue
         copy = client.get_object(Bucket=bucket, Key=key, VersionId=version)["Body"].read().decode("utf-8")
         if copy != lines[number - 1]:
